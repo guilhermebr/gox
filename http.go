@@ -38,6 +38,7 @@ func WithCORS(cfg CORSConfig) HTTPOption {
 
 type (
 	muxKey        struct{}
+	handlerKey    struct{}
 	httpClientKey struct{}
 )
 
@@ -137,6 +138,7 @@ func HTTP(opts ...HTTPOption) Option {
 				IdleTimeout:       cfg.IdleTimeout,
 			}, handler, httpserver.WithLogger(a.log), httpserver.WithOnShutdown(beginShutdown))
 			b.Set(muxKey{}, mux)
+			b.Set(handlerKey{}, handler)
 			return srv, nil
 		})
 		return nil
@@ -282,6 +284,14 @@ func (a *App) HasHTTPClient() bool {
 // It panics if HTTP() was not declared.
 func (a *App) Mux() *http.ServeMux {
 	return MustValue[*http.ServeMux](a, muxKey{}, "a.Mux", "gox.HTTP()")
+}
+
+// Handler returns what the public server serves: the mux behind the whole
+// middleware chain. Serve it with net/http/httptest to test a route as a
+// client sees it (request ids, timeouts, auth, the 404 envelope) without
+// opening a port or calling Run. It panics if HTTP() was not declared.
+func (a *App) Handler() http.Handler {
+	return MustValue[http.Handler](a, handlerKey{}, "a.Handler", "gox.HTTP()")
 }
 
 // HandleFunc registers a handler on the public mux using Go 1.22 patterns

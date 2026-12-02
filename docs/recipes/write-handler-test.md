@@ -44,8 +44,9 @@ import (
 	"github.com/guilhermebr/gox"
 )
 
-// newApp builds the service without the admin server or log output. The
-// mux is served through httptest, so no port is opened.
+// newApp builds the service without the admin server or log output and
+// returns what the public server serves: the mux behind the whole middleware
+// chain. It is served through httptest, so no port is opened.
 func newApp(t *testing.T) http.Handler {
 	t.Helper()
 	a, err := gox.New("billing",
@@ -57,7 +58,7 @@ func newApp(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	Register(a)
-	return a.Mux()
+	return a.Handler()
 }
 
 func TestGetInvoice(t *testing.T) {
@@ -74,7 +75,12 @@ func TestGetInvoice(t *testing.T) {
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
+	if rec.Header().Get("X-Request-ID") == "" {
+		t.Fatal("no X-Request-ID: the middleware chain did not run")
+	}
 }
 ```
 
-Serving `a.Mux()` directly skips the middleware chain (request ids, timeouts, envelope 404s). To test through the chain, run the app on a free port with `a.RunContext(ctx)` in a goroutine, wait for `a.Health().IsReady()`, and use `http.Get`.
+`a.Handler()` is the mux behind the whole middleware chain, so the test sees request ids, timeouts, auth and envelope 404s exactly as a client does, with no port and no `Run`. Components are not started: run the app on a free port with `a.RunContext(ctx)` in a goroutine and wait for `a.Health().IsReady()` only to test startup, shutdown or a real connection.
+
+For each endpoint cover the boundaries that apply: no credentials, not allowed, invalid input, and the happy path with what it stored or sent.
