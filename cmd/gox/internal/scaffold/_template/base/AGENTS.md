@@ -29,8 +29,28 @@ static/                       package static (//go:embed css js; var FS) with th
 - **Add a health check**: implement `Ready(ctx) error` on your component, or `a.Health().AddReadiness("name", fn)`.
 - **Call another service**: `a.HTTPClient()` (declare `gox.HTTPClient()`); in an HTML app call this service's own API with `web.APIFrom(r)`.
 
-Recipes with complete code for each of these are in the gox module under
-`docs/recipes/`.
+Recipes with complete code for each of these ship inside the gox module, so
+they always match the version in `go.mod`. Read the one for the task before
+writing code; never guess an API from another framework:
+
+```
+ls "$(go list -m -f '{{.Dir}}' github.com/guilhermebr/gox)/docs/recipes"
+```
+
+## Tests
+
+Serve `a.Handler()` with `net/http/httptest`: it is the mux behind the whole
+middleware chain, so a test sees what a client sees, with no port
+(`internal/hello/handler_test.go` is the pattern). For each endpoint you add
+or change, cover the boundaries that apply:
+
+- no credentials (401);
+- not allowed (403, or 404 when the caller must not learn the record exists);
+- invalid input (the error names the field);
+- the happy path, asserting the response and what was stored or sent.
+
+Test the service, not the framework: do not assert that request ids, health
+probes or the error envelope's shape work.
 
 ## Verify
 

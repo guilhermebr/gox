@@ -75,9 +75,6 @@ func TestGetInvoice(t *testing.T) {
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
-	if rec.Header().Get("X-Request-ID") == "" {
-		t.Fatal("no X-Request-ID: the middleware chain did not run")
-	}
 }
 ```
 
