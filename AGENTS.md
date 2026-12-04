@@ -21,7 +21,7 @@ pkg/lifecycle config log errors health admin middleware httpx httpserver httpcli
 postgres/ jobs/ jwt/ openapi/ web/ feature packages, one module each
 providers/<name>/                  third-party service clients (mailgun, posthog, resend, s3, stripe, supabase, temporal, workos), one module each, same rules as features
 examples/                          runnable examples, one module
-cmd/gox/                           CLI: `gox new` (scaffolder; template under internal/scaffold/_template) and `gox docs` (llm.txt generator)
+cmd/gox/                           CLI: `gox new` (scaffolder; template under internal/scaffold/_template), `gox migration` (next numbered SQL pair) and `gox docs` (llm.txt generator)
 docs/llm/                          fragments assembled into llm.txt
 docs/decisions/                    ADRs
 docs/recipes/                      copy-pasteable tasks (build-checked)

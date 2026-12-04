@@ -223,7 +223,9 @@ stopped on shutdown.
 
 ## 8. Tests
 
-Handlers are tested through the mux (`docs/recipes/write-handler-test.md`).
+Handlers are tested through `a.Handler()`, the mux behind the whole
+middleware chain, served with `httptest` and no port
+(`docs/recipes/write-handler-test.md`).
 Integration tests run against `DATABASE_URL` behind the `integration` build
 tag; `postgres.Migrate` bootstraps the schema in `TestMain`.
 
