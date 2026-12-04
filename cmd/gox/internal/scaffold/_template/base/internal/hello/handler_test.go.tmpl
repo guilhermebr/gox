@@ -13,10 +13,10 @@ import (
 	"{{ .Module }}/internal/hello"
 )
 
-// newMux builds the app without the admin server or log output and returns
-// its mux: handler code, gox.JSON and gox.Error work; the middleware chain
-// is not applied.
-func newMux(t *testing.T) http.Handler {
+// newHandler builds the app without the admin server or log output and
+// returns what the public server serves: the mux behind the whole middleware
+// chain, with no port opened.
+func newHandler(t *testing.T) http.Handler {
 	t.Helper()
 	a, err := gox.New("test",
 		gox.WithoutAdminServer(),
@@ -27,20 +27,20 @@ func newMux(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	hello.Register(a, "hi")
-	return a.Mux()
+	return a.Handler()
 }
 
 func TestGreet(t *testing.T) {
-	mux := newMux(t)
+	h := newHandler(t)
 
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hello/ana", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hello/ana", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"greeting":"hi, ana"`) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
 
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hello/"+strings.Repeat("x", 41), nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hello/"+strings.Repeat("x", 41), nil))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid_argument"`) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -421,6 +422,57 @@ func TestMuxPanicsWithoutHTTPOption(t *testing.T) {
 		}
 	}()
 	a.Mux()
+}
+
+func TestHandlerServesTheWholeChainWithoutAPort(t *testing.T) {
+	setArgs(t)
+	tag := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Tagged", "yes")
+			next.ServeHTTP(w, r)
+		})
+	}
+	a, err := gox.New("billing", base(gox.HTTP(), gox.WithMiddleware(tag))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.Handler()
+	// A route registered after Handler was taken is still served.
+	a.HandleFunc("GET /hello/{name}", func(w http.ResponseWriter, r *http.Request) {
+		_ = gox.JSON(w, http.StatusOK, map[string]string{"hello": r.PathValue("name"), "request_id": gox.RequestID(r)})
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/hello/ana", nil)
+	req.Header.Set("X-Request-ID", "trace-me")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"hello":"ana","request_id":"trace-me"}` {
+		t.Fatalf("hello = %d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("X-Request-ID") != "trace-me" || rec.Header().Get("X-Tagged") != "yes" {
+		t.Fatalf("chain not applied: headers = %v", rec.Header())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
+		t.Fatalf("unmatched route = %d %s, want the envelope 404", rec.Code, rec.Body)
+	}
+}
+
+func TestHandlerPanicsWithoutHTTPOption(t *testing.T) {
+	setArgs(t)
+	a, err := gox.New("billing", base()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		want := "gox: a.Handler called but gox.HTTP() was not passed to gox.New"
+		if r := recover(); r != want {
+			t.Fatalf("panic = %v, want %q", r, want)
+		}
+	}()
+	a.Handler()
 }
 
 func TestHTTPClientOptionBuildsAClientWithServiceUserAgent(t *testing.T) {

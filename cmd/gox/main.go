@@ -1,10 +1,12 @@
 // Command gox is the framework's CLI.
 //
 //	gox new <name> [-module PATH] [-dir DIR] [-postgres] [-web] [-gox-dir DIR]
+//	gox migration <name> [-dir DIR]
 //	gox docs [-root DIR] [-o FILE] [-check]
 //
 // new renders a service that builds, tests, runs and answers /healthz with
-// zero edits. docs regenerates llm.txt from source (or verifies it).
+// zero edits. migration writes the next numbered pair of SQL migration
+// files. docs regenerates llm.txt from source (or verifies it).
 package main
 
 import (
@@ -17,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/guilhermebr/gox/cmd/gox/internal/llmdoc"
+	"github.com/guilhermebr/gox/cmd/gox/internal/migration"
 	"github.com/guilhermebr/gox/cmd/gox/internal/scaffold"
 )
 
@@ -28,6 +31,8 @@ func main() {
 	switch os.Args[1] {
 	case "new":
 		os.Exit(newService(os.Args[2:]))
+	case "migration":
+		os.Exit(newMigration(os.Args[2:]))
 	case "docs":
 		os.Exit(docs(os.Args[2:]))
 	default:
@@ -39,7 +44,31 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage:")
 	fmt.Fprintln(os.Stderr, "  gox new <name> [-module PATH] [-dir DIR] [-postgres] [-web] [-gox-dir DIR]")
+	fmt.Fprintln(os.Stderr, "  gox migration <name> [-dir DIR]")
 	fmt.Fprintln(os.Stderr, "  gox docs [-root DIR] [-o FILE] [-check]")
+}
+
+func newMigration(args []string) int {
+	fs := flag.NewFlagSet("migration", flag.ContinueOnError)
+	dir := fs.String("dir", "migrations", "directory holding the service's migrations")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: gox migration <name> [flags]")
+		fs.PrintDefaults()
+	}
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		fs.Usage()
+		return 2
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	up, down, err := migration.Create(*dir, args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("created %s\ncreated %s\n", up, down)
+	return 0
 }
 
 func newService(args []string) int {

@@ -145,7 +145,8 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
   `Stop`; implement `Run` for a blocking loop, `Ready` for readiness.
 - `gox.WithMiddleware` appends to the chain; `gox.WithAuth` fills the auth
   slot; `gox.WithErrorMapper` translates your own sentinels.
-- `a.Mux()` is the plain `*http.ServeMux`.
+- `a.Mux()` is the plain `*http.ServeMux`; `a.Handler()` is that mux behind
+  the whole middleware chain, for tests that need no port.
 - `pkg/*` is importable: `pkg/lifecycle`, `pkg/config`, `pkg/log`,
   `pkg/errors`, `pkg/health`, `pkg/middleware`, `pkg/httpx`,
   `pkg/httpserver`, `pkg/httpclient`, `pkg/otel`. Services rarely need them.
