@@ -211,6 +211,26 @@ production, where it is the default) to export over OTLP. Prometheus
 scrapes `:9090/metrics` regardless. Outbound calls made with
 `a.HTTPClient()` propagate trace context and the request id.
 
+Logs are `log/slog` records on stderr: JSON in production and text
+elsewhere (`BILLING_LOG_FORMAT`), at `BILLING_LOG_LEVEL`, each with the
+`service` attribute. To put your own `slog.Handler` in that chain, such as
+one that masks personal data before a record is written, wrap the handler
+gox builds:
+
+```go
+gox.WithLogHandler(func(next slog.Handler) slog.Handler { return &maskHandler{next: next} })
+```
+
+Level, format, the request and trace ids and the `service` attribute stay
+as configured, and every record of the service goes through your handler,
+the access log included. Implement all four methods of `slog.Handler`:
+`Enabled` delegates to `next`, and `WithAttrs` and `WithGroup` return your
+handler again around `next.WithAttrs` and `next.WithGroup`. Attributes added
+with `logger.With` (`service`, the `method` and `path` of the access log)
+reach it in `WithAttrs` and never in `Handle`, so a handler that only
+overrides `Handle` misses them. `gox.WithLogger` replaces the logger instead;
+`New` returns an error when both are given.
+
 ## 7. Background work
 
 - `gox.Periodic("expire-trials", 15*time.Minute, fn)` for timers.

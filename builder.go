@@ -38,6 +38,7 @@ type Builder struct {
 	finishes        []func(a *App) error
 	values          map[any]any
 	logger          *slog.Logger
+	logHandlers     []func(slog.Handler) slog.Handler // from WithLogHandler, in the order given
 	shutdownTimeout time.Duration
 	adminDisabled   bool
 	mappers         []errors.Mapper

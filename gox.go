@@ -180,8 +180,34 @@ func WithLogger(l *slog.Logger) Option {
 	}
 }
 
+// WithLogHandler wraps the handler of the logger gox builds from config;
+// level, format, context attributes and the service attribute stay as
+// configured. fn receives the JSON or text handler and returns the handler to
+// use in its place, such as one that masks sensitive attributes; every record
+// of the service goes through it, the ones gox's own middleware writes
+// included. The handler it returns must wrap again in WithAttrs and
+// WithGroup: the service attribute and the request fields of the access log
+// reach it through WithAttrs, not through Handle. The request id and the
+// trace and span ids reach it as attributes of the record. Its Enabled
+// should delegate to the handler it received, which answers from LOG_LEVEL.
+// Several are applied in the order given: the first is closest to the
+// output. It has no effect together with WithLogger, which replaces the
+// logger: New returns an error when both are given.
+func WithLogHandler(fn func(slog.Handler) slog.Handler) Option {
+	return func(b *Builder) error {
+		if fn == nil {
+			return errors.New("WithLogHandler(nil)")
+		}
+		b.logHandlers = append(b.logHandlers, fn)
+		return nil
+	}
+}
+
 // build runs the parts of New that need the applied options.
 func (b *Builder) build() (*App, error) {
+	if b.logger != nil && len(b.logHandlers) > 0 {
+		return nil, errors.New("gox: WithLogHandler has no effect together with WithLogger, which replaces the logger gox builds: drop WithLogger, or wrap the handler of the logger you pass to it")
+	}
 	prefix := b.prefixOrDefault()
 
 	base := &config.Base{ServiceName: b.name, Version: b.version}
@@ -209,14 +235,28 @@ func (b *Builder) build() (*App, error) {
 
 	logger := b.logger
 	if logger == nil {
+		logOpts := []log.Option{log.WithContextAttrs(goxotel.LogAttrs)}
+		returnedNil := false
+		for _, wrap := range b.logHandlers {
+			logOpts = append(logOpts, log.WithHandler(func(h slog.Handler) slog.Handler {
+				if wrapped := wrap(h); wrapped != nil {
+					return wrapped
+				}
+				returnedNil = true
+				return h
+			}))
+		}
 		var err error
 		logger, err = log.New(log.Config{
 			Level:       base.Log.Level,
 			Format:      base.Log.Format,
 			Environment: base.Environment,
-		}, log.WithContextAttrs(goxotel.LogAttrs))
+		}, logOpts...)
 		if err != nil {
 			return nil, fmt.Errorf("gox: %w", err)
+		}
+		if returnedNil {
+			return nil, errors.New("gox: WithLogHandler: the function returned a nil handler; return the handler it received to leave it unwrapped")
 		}
 		logger = logger.With(slog.String("service", base.ServiceName))
 		slog.SetDefault(logger)

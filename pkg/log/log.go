@@ -6,6 +6,7 @@ package log
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -36,8 +37,9 @@ type Config struct {
 type ContextAttrs func(ctx context.Context) []slog.Attr
 
 type options struct {
-	w     io.Writer
-	hooks []ContextAttrs
+	w        io.Writer
+	hooks    []ContextAttrs
+	wrappers []func(slog.Handler) slog.Handler
 }
 
 // Option configures New.
@@ -52,6 +54,22 @@ func WithWriter(w io.Writer) Option {
 // of every record.
 func WithContextAttrs(fn ContextAttrs) Option {
 	return func(o *options) { o.hooks = append(o.hooks, fn) }
+}
+
+// WithHandler wraps the handler New builds. fn receives the JSON or text
+// handler, with the level already set, and returns the handler to use in its
+// place. Several are applied in the order given: the first is closest to the
+// output. The wrapper sits below the handler that stamps the context
+// attributes, so it sees the request id and what the WithContextAttrs hooks
+// add (trace id, span id) like any other attribute. The handler fn returns
+// must wrap again in WithAttrs and WithGroup: the attributes of logger.With
+// reach it through WithAttrs and never through Handle, so one that embeds
+// slog.Handler and overrides only Handle is dropped by the first
+// logger.With. Its Enabled should delegate to the handler it received, which
+// answers from the configured level. A nil fn, or one that returns nil,
+// makes New return an error.
+func WithHandler(fn func(slog.Handler) slog.Handler) Option {
+	return func(o *options) { o.wrappers = append(o.wrappers, fn) }
 }
 
 // New builds a logger from cfg. It does not install it as the slog default;
@@ -75,6 +93,14 @@ func New(cfg Config, opts ...Option) (*slog.Logger, error) {
 		base = slog.NewJSONHandler(o.w, hopts)
 	} else {
 		base = slog.NewTextHandler(o.w, hopts)
+	}
+	for _, wrap := range o.wrappers {
+		if wrap == nil {
+			return nil, errors.New("log: WithHandler(nil): pass a function that returns the handler to use")
+		}
+		if base = wrap(base); base == nil {
+			return nil, errors.New("log: WithHandler: the function returned a nil handler; return the handler it received to leave it unwrapped")
+		}
 	}
 	return slog.New(&contextHandler{next: base, hooks: o.hooks}), nil
 }
