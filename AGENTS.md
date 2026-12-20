@@ -32,6 +32,7 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 - `pkg/*` → other `pkg/*`, stdlib, third-party; never the root or a feature.
 - `monetary`, `osrelease` → stdlib only.
 - depguard enforces this (`.golangci.yml`); `make check-lint-rules` proves the rules fire.
+- `exhaustive` and `gochecksumtype` make a switch over an enum or a sealed interface name every case; the same proof covers them, for this repository and for the preset `gox new` writes.
 
 ## How to run checks
 
@@ -91,8 +92,8 @@ root version that is not fetchable yet:
    module. `make ci` runs under `go.work` and will pass either way, so it
    cannot tell you whether a tag works.
 
-Released so far: root at `v0.3.0`; `postgres` at `v0.2.1`; `web` at
-`v0.1.1`; `jwt`, `jobs`, `openapi`, `providers/temporal`,
+Released so far: root at `v0.4.0`; `postgres` at `v0.2.2`; `web` at
+`v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `jobs`, `openapi`, `providers/temporal`,
 `providers/posthog` at `v0.1.2`; `providers/s3` at `v0.1.3`;
 `providers/workos` at `v0.1.5`; `providers/resend` at `v0.1.1`. The nested
 modules still require root `v0.2.2`. The rest (`providers/mailgun`, `providers/stripe`,

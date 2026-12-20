@@ -137,6 +137,7 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
 | pgx plus golang-migrate on a dedicated connection | what every consumer already used, minus the incident that starved a pool under a rolling deploy (ADR 0006) |
 | templ, Alpine.js, HTMX 2, Tailwind standalone CLI, embedded hashed assets | what the existing HTML apps converged on; no Node at build or run time (ADR 0007) |
 | server-sent events with topics, fanned out over Postgres LISTEN/NOTIFY | push over plain HTTP with the auth the service already has, and no broker to run (ADR 0016) |
+| sealed interfaces, string enums and `opt.Field`, checked by `exhaustive` and `gochecksumtype` | Go has no sum types, no enums and one "absent" value; one convention for each and a linter that fails the build when a case is missing (ADR 0019) |
 | nested modules, one per feature | a consumer's module graph contains only what it imports (ADR 0000) |
 
 ## Escape hatches
@@ -150,6 +151,9 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
 - `pkg/*` is importable: `pkg/lifecycle`, `pkg/config`, `pkg/log`,
   `pkg/errors`, `pkg/health`, `pkg/middleware`, `pkg/httpx`,
   `pkg/httpserver`, `pkg/httpclient`, `pkg/otel`. Services rarely need them.
+- `pkg/opt` is the one a service does import: `opt.Field[T]` tells "not
+  sent", "null" and a value apart in a PATCH body, and `opt.Set` builds the
+  UPDATE from what was sent (`docs/recipes/patch-a-record.md`).
 
 ## Writing a feature package
 

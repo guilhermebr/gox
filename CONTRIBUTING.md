@@ -35,7 +35,7 @@ make test-integration # tests tagged `integration` (needs DATABASE_URL)
 make vet              # go vet
 make lint             # golangci-lint with the shared .golangci.yml
 make check-deps       # prove a root-only example links no feature dependency
-make check-lint-rules # prove the depguard dependency rules fire
+make check-lint-rules # prove the depguard rules and the exhaustiveness linters fire
 make vulncheck        # govulncheck
 make tidy             # go mod tidy in every module
 make tidy-check       # fail if any go.mod or go.sum is not tidy
