@@ -7,12 +7,23 @@ linters:
   default: none
   enable:
     - errcheck
+    - exhaustive
+    - gochecksumtype
     - govet
     - staticcheck
     - unused
     - misspell
     - revive
   settings:
+    # Domain rigor: a switch over an enum (a named type with constants) or
+    # over a sealed interface marked //sumtype:decl must name every member,
+    # so adding a status or a union variant fails lint at every switch that
+    # does not handle it. A default clause opts a switch out: leave it off
+    # wherever a new member should break the build.
+    exhaustive:
+      default-signifies-exhaustive: true
+    gochecksumtype:
+      default-signifies-exhaustive: true
     revive:
       rules:
         - name: exported
