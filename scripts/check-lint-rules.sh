@@ -85,7 +85,9 @@ EOF
 
 for config in "$root/.golangci.yml" "$root/cmd/gox/internal/scaffold/_template/base/.golangci.yml"; do
 	out=$(cd "$root" && golangci-lint run --config "$config" ./pkg/zz_depguard_probe/... 2>&1 || true)
-	if ! grep -q "missing cases in switch of type .*Status: .*Closed" <<<"$out"; then
+	# The wording differs between versions of the linter ("in switch of type
+	# X: Closed", "in expression switch: Closed"), so match what they share.
+	if ! grep -q "missing cases in .*switch.*Closed.*(exhaustive)" <<<"$out"; then
 		echo "FAIL: exhaustive did not flag a switch missing an enum member with $config. Output:" >&2
 		echo "$out" >&2
 		exit 1
