@@ -19,6 +19,13 @@ type routeInfo struct {
 // logs, metrics and traces name the real route instead of the mount point.
 // Return "" for a request the handler has no route for: the mux pattern is
 // kept, which keeps the label's cardinality bounded.
+//
+// RouteCapture looks at the handler the mux resolved, so the handler must be
+// registered as it is. One wrapped at the mount point (http.StripPrefix, a
+// middleware around it) hides the method, and the mount pattern is used
+// with no error: have the wrapper implement RouteNamer and pass the call on.
+// RoutePattern sees the request as it arrived, before any such wrapper
+// rewrites its path.
 type RouteNamer interface {
 	RoutePattern(r *http.Request) string
 }

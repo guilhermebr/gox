@@ -39,3 +39,18 @@ func TestRouteCaptureAsksARouteNamerForItsPattern(t *testing.T) {
 		t.Errorf("route the handler does not know: got %q, want the mux pattern %q", got, "/")
 	}
 }
+
+func TestRouteCaptureDoesNotSeeARouteNamerBehindAWrapper(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("/api/", http.StripPrefix("/api", subRouter{}))
+	var got string
+	h := middleware.RouteCapture(mux.Handler)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = middleware.Route(r)
+		mux.ServeHTTP(w, r)
+	}))
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/orders/42", nil))
+	if got != "/api/" {
+		t.Errorf("wrapped handler: got %q, want the mount pattern %q", got, "/api/")
+	}
+}
