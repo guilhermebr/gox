@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -154,7 +155,9 @@ func (o *Field[T]) UnmarshalJSON(data []byte) error {
 
 // Scan reads a database column: NULL becomes null, anything else a value
 // converted the way database/sql converts it for a T (a T that is itself a
-// sql.Scanner scans itself). A column is never missing.
+// sql.Scanner scans itself). A column is never missing. database/sql has
+// no conversion for a slice, a map or a plain struct, so a Field of one
+// fails to scan: read such a column into a *T and wrap it with FromPtr.
 func (o *Field[T]) Scan(src any) error {
 	var n sql.Null[T]
 	if err := n.Scan(src); err != nil {
@@ -170,7 +173,10 @@ func (o *Field[T]) Scan(src any) error {
 
 // Value writes a query argument: the value, or NULL when the Field is
 // null or missing. To leave a missing field out of an UPDATE, build the
-// statement with Set.
+// statement with Set. It converts the way database/sql does, which refuses
+// a slice, a map and a struct that is not a driver.Valuer: a Field of one
+// is an error as an argument. Pass o.Ptr() for those, or go through Put,
+// which hands the driver the value itself.
 func (o Field[T]) Value() (driver.Value, error) {
 	if o.state != present {
 		return nil, nil
@@ -202,10 +208,12 @@ func Put[T any](s *Set, column string, o Field[T]) {
 // Add adds a column that is always written, such as updated_at or the
 // acting user. The column name goes into the statement as written, so it
 // must come from the program, never from a request: Add panics on a name
-// that is not a plain identifier.
+// that is not a plain identifier. That includes a qualified one
+// ("orders.note"): PostgreSQL does not take a table name on the left of
+// SET.
 func (s *Set) Add(column string, value any) {
-	if !identifier(column) {
-		panic(fmt.Sprintf("opt: Set column %q is not a plain SQL identifier: pass a column name from the program, never request input", column))
+	if !identifier(column, false) {
+		panic(fmt.Sprintf("opt: Set column %q is not a plain SQL identifier: pass an unqualified column name from the program, never request input", column))
 	}
 	s.columns = append(s.columns, column)
 	s.values = append(s.values, value)
@@ -239,9 +247,9 @@ func (s *Set) SQL(first int) (string, []any) {
 	return b.String(), s.Values()
 }
 
-// identifier reports whether s is an unquoted SQL identifier, optionally
-// qualified ("orders.note").
-func identifier(s string) bool {
+// identifier reports whether s is an unquoted SQL identifier. With
+// qualified it may carry its table ("orders.note").
+func identifier(s string, qualified bool) bool {
 	if s == "" {
 		return false
 	}
@@ -251,7 +259,7 @@ func identifier(s string) bool {
 		case r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
 			start = false
 		case r >= '0' && r <= '9' && !start:
-		case r == '.' && !start:
+		case r == '.' && qualified && !start:
 			start = true
 		default:
 			return false
@@ -323,14 +331,17 @@ func (o Field[T]) ToNil(dst interface {
 // Merge is a partial update of a JSON document column: the keys to write
 // and the keys to remove. A PATCH over a jsonb column must not replace the
 // document, which would drop every key the request did not mention; it
-// merges. The zero value is ready to use.
+// merges. The merge is one level deep: a key whose value is itself an
+// object is replaced whole, not merged key by key. The zero value is ready
+// to use.
 type Merge struct {
 	set   map[string]any
 	clear []string
 }
 
 // PutKey adds key to the merge when f was sent: a value is written, null
-// removes the key from the document, missing leaves the key as it is.
+// removes the key from the document, missing leaves the key as it is. When
+// the same key is put more than once, the last one that was sent decides.
 func PutKey[T any](m *Merge, key string, f Field[T]) {
 	switch f.state {
 	case present:
@@ -338,8 +349,12 @@ func PutKey[T any](m *Merge, key string, f Field[T]) {
 			m.set = map[string]any{}
 		}
 		m.set[key] = f.value
+		m.clear = slices.DeleteFunc(m.clear, func(k string) bool { return k == key })
 	case null:
-		m.clear = append(m.clear, key)
+		delete(m.set, key)
+		if !slices.Contains(m.clear, key) {
+			m.clear = append(m.clear, key)
+		}
 	case missing:
 	}
 }
@@ -356,7 +371,8 @@ func (m *Merge) Clear() []string { return append([]string(nil), m.clear...) }
 // SQL returns the PostgreSQL expression that applies the merge to a jsonb
 // column, "(current || set) - clear", and its two arguments, numbered from
 // first: the keys to write as a JSON document and the keys to remove as a
-// text array. A NULL column is treated as an empty document.
+// text array. A NULL column is treated as an empty document. The column may
+// be qualified ("orders.metadata"), which a statement that joins needs.
 //
 //	expr, args, err := merge.SQL("metadata", 2) // $1 is the id
 //	_, err = tx.Exec(ctx, "UPDATE orders SET metadata = "+expr+" WHERE id = $1", append([]any{id}, args...)...)
@@ -364,7 +380,7 @@ func (m *Merge) Clear() []string { return append([]string(nil), m.clear...) }
 // The column name goes into the statement as written and must come from the
 // program: SQL panics on a name that is not a plain identifier.
 func (m *Merge) SQL(column string, first int) (string, []any, error) {
-	if !identifier(column) {
+	if !identifier(column, true) {
 		panic(fmt.Sprintf("opt: Merge column %q is not a plain SQL identifier: pass a column name from the program, never request input", column))
 	}
 	set := m.set

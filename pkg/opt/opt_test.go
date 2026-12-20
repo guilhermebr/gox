@@ -287,3 +287,51 @@ func TestMergeWritesSentKeysAndRemovesNullOnes(t *testing.T) {
 		t.Errorf("got set %v clear %v", m.Set(), m.Clear())
 	}
 }
+
+func TestValueAndScanRefuseWhatDatabaseSQLCannotConvert(t *testing.T) {
+	if _, err := opt.Value([]string{"a"}).Value(); err == nil {
+		t.Error("Value: a slice is not a driver value, want an error")
+	}
+	var tags opt.Field[[]string]
+	if err := tags.Scan("{a}"); err == nil {
+		t.Error("Scan: a slice is not a scan target database/sql converts, want an error")
+	}
+}
+
+func TestSetPanicsOnAQualifiedColumn(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("want a panic: PostgreSQL refuses a table name on the left of SET")
+		}
+	}()
+	var set opt.Set
+	set.Add("orders.note", 1)
+}
+
+func TestMergeAcceptsAQualifiedColumn(t *testing.T) {
+	var m opt.Merge
+	opt.PutKey(&m, "carrier", opt.Value("acme"))
+	expr, _, err := m.SQL("policies.coverage", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "(COALESCE(policies.coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]"; expr != want {
+		t.Errorf("got %q, want %q", expr, want)
+	}
+}
+
+func TestMergeKeepsTheLastWriteToAKey(t *testing.T) {
+	var m opt.Merge
+	opt.PutKey(&m, "carrier", opt.Value("acme"))
+	opt.PutKey(&m, "carrier", opt.Null[string]())
+	opt.PutKey(&m, "carrier", opt.Null[string]())
+	opt.PutKey(&m, "limitCents", opt.Null[int64]())
+	opt.PutKey(&m, "limitCents", opt.Value(int64(500)))
+
+	if want := map[string]any{"limitCents": int64(500)}; !reflect.DeepEqual(m.Set(), want) {
+		t.Errorf("set: got %#v, want %#v", m.Set(), want)
+	}
+	if want := []string{"carrier"}; !reflect.DeepEqual(m.Clear(), want) {
+		t.Errorf("clear: got %#v, want %#v", m.Clear(), want)
+	}
+}
