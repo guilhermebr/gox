@@ -173,9 +173,11 @@ func SecurityHeaders() Middleware {
 }
 
 // Timeout bounds a request: the handler's context is canceled and the
-// client gets a 504 envelope when d elapses. The response is buffered until
-// the handler returns, so requests RouteCapture resolved to a Streaming route
-// (SSE, long polls, stream proxies) pass through untouched, with no deadline.
+// client gets a 504 envelope when d elapses. A client that goes away first
+// is answered 499, so it is not logged or counted as a timeout. The response
+// is buffered until the handler returns, so requests RouteCapture resolved to
+// a Streaming route (SSE, long polls, stream proxies) pass through untouched,
+// with no deadline.
 func Timeout(d time.Duration) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +187,10 @@ func Timeout(d time.Duration) Middleware {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), d)
 			defer cancel()
-			r = r.WithContext(ctx)
+			// The handler gets its own copy of the request. It may still be
+			// running when the deadline is answered below, and a handler is
+			// free to write to the request it was given.
+			inner := r.WithContext(ctx)
 
 			tw := &timeoutWriter{h: make(http.Header)}
 			done := make(chan struct{})
@@ -195,7 +200,7 @@ func Timeout(d time.Duration) Middleware {
 					panicked = recover()
 					close(done)
 				}()
-				next.ServeHTTP(tw, r)
+				next.ServeHTTP(tw, inner)
 			}()
 
 			select {
@@ -218,7 +223,9 @@ func Timeout(d time.Duration) Middleware {
 				tw.mu.Lock()
 				tw.timedOut = true
 				tw.mu.Unlock()
-				status, env := errors.ToEnvelope(context.DeadlineExceeded, log.RequestID(ctx))
+				// ctx.Err is Canceled when the client went away before the
+				// deadline, and DeadlineExceeded otherwise.
+				status, env := errors.ToEnvelope(ctx.Err(), log.RequestID(ctx))
 				httpx.WriteError(w, r, status, env)
 			}
 		})
