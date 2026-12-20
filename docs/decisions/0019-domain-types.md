@@ -28,7 +28,8 @@ each and make the tools enforce it.
 - **Route names through `middleware.RouteNamer`.** A handler that routes
   requests itself (a generated API server, a proxy) tells route capture its
   pattern. Without it every route of a mounted handler is logged as the
-  mount prefix.
+  mount prefix. The check is a type assertion on the handler the mux
+  resolved, so a handler wrapped at the mount point is not asked.
 - **`gox.MethodNotAllowed`** is public so such a handler answers 405 the
   way the mux does.
 

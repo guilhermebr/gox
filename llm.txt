@@ -1060,7 +1060,7 @@ Both linters treat a `default` clause as "handled": leave it off wherever a new 
 
 ## PATCH and sparse JSON: opt.Field
 
-`opt.Field[T]` (`github.com/guilhermebr/gox/pkg/opt`) is missing, null or a value; the zero value is missing. JSON: tag fields `json:"note,omitzero"`; an absent key stays missing, `null` is null. It is a `sql.Scanner` and `driver.Valuer` (NULL <-> null). `Get`, `Or`, `Ptr`, `Apply(&dst)`, `ApplyPtr(&dst)`; `opt.Value(v)`, `opt.Null[T]()`, `opt.FromPtr(p)`. For the optional types a code generator emits (a `Get() (T, bool)` method, plus `IsSet()`/`IsNull()` for a nullable one, as ogen's `OptT` and `OptNilT` have): `opt.From(o)`, `opt.FromNil(o)`, `f.To(&resp.X)`, `f.ToNil(&resp.X)`.
+`opt.Field[T]` (`github.com/guilhermebr/gox/pkg/opt`) is missing, null or a value; the zero value is missing. JSON: tag fields `json:"note,omitzero"`; an absent key stays missing, `null` is null. It is a `sql.Scanner` and `driver.Valuer` (NULL <-> null) for what database/sql converts: scalars, `time.Time`, `[]byte`, a T that scans or values itself. A `Field` of a slice, map or plain struct is an error as a query argument and as a scan target: pass `f.Ptr()`, scan into a `*T` and wrap it with `opt.FromPtr`. `opt.Put` is not affected. `Get`, `Or`, `Ptr`, `Apply(&dst)`, `ApplyPtr(&dst)`; `opt.Value(v)`, `opt.Null[T]()`, `opt.FromPtr(p)`. For the optional types a code generator emits (a `Get() (T, bool)` method, plus `IsSet()`/`IsNull()` for a nullable one, as ogen's `OptT` and `OptNilT` have): `opt.From(o)`, `opt.FromNil(o)`, `f.To(&resp.X)`, `f.ToNil(&resp.X)`.
 
 ```go
 var set opt.Set
@@ -1074,6 +1074,8 @@ var merge opt.Merge                                      // a jsonb column: merg
 opt.PutKey(&merge, "carrier", in.Carrier)                // null removes the key
 expr, args, err := merge.SQL("coverage", 1)              // (COALESCE(coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]
 ```
+
+`Set` takes unqualified column names (`note`, not `orders.note`: PostgreSQL refuses a table name on the left of SET) and panics on anything else; `Merge.SQL` accepts a qualified one. `Merge` is one level deep: a key holding an object is replaced whole. Putting the same key twice keeps the last one that was sent.
 
 ## Postgres: typed jsonb
 

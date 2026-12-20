@@ -115,6 +115,6 @@ func organizationOf(authorization string) (string, bool) {
 ```
 
 - `{"note": null}` runs `UPDATE orders SET note = $1, updated_at = $2 WHERE id = $3 AND org_id = $4 RETURNING id` with a NULL note; `{"amountCents": 900}` does not mention `note` at all.
-- A jsonb column is merged, not replaced: `opt.PutKey(&merge, "carrier", in.Carrier)` then `merge.SQL("coverage", 1)` gives `(COALESCE(coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]`.
+- A jsonb column is merged, not replaced: `opt.PutKey(&merge, "carrier", in.Carrier)` then `merge.SQL("coverage", 1)` gives `(COALESCE(coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]`. The merge is one level deep: a key that holds an object is replaced whole.
 - A body type a code generator wrote has its own optional types: read them with `opt.From(req.AmountCents)` and `opt.FromNil(req.Note)`.
 - A column that holds a document is a `postgres.JSONB[T]` field in the row struct.

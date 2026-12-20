@@ -25,7 +25,7 @@ import (
 // NULL, like sql.Null. Keys of the document that T has no field for are
 // dropped on the next write: give T a field for everything the column
 // holds, or keep the column a json.RawMessage. For a document whose keys
-// may each be absent, null or set, make T's fields opt.Optional.
+// may each be absent, null or set, make T's fields opt.Field.
 type JSONB[T any] struct {
 	V     T
 	Valid bool // false for SQL NULL
