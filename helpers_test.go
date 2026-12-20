@@ -98,3 +98,22 @@ func TestPageHelpersAreReExported(t *testing.T) {
 		t.Fatalf("%v %v", c, err)
 	}
 }
+
+func TestMethodNotAllowedIsTheEnvelopeWithAllow(t *testing.T) {
+	base, stop := runHTTP(t, func(a *gox.App) {
+		a.HandleFunc("/things", func(w http.ResponseWriter, r *http.Request) { gox.MethodNotAllowed(w, r, "GET", "POST") })
+		a.HandleFunc("GET /known", func(http.ResponseWriter, *http.Request) {})
+	}, nil)
+	defer stop()
+	res, body := do(t, http.MethodDelete, base+"/things", nil)
+	if res.StatusCode != http.StatusMethodNotAllowed || res.Header.Get("Allow") != "GET, POST" || !strings.Contains(string(body), `"code":"unimplemented"`) {
+		t.Fatalf("status %d, Allow %q, body %s", res.StatusCode, res.Header.Get("Allow"), body)
+	}
+	_, muxBody := do(t, http.MethodDelete, base+"/known", nil)
+	strip := func(b []byte) string {
+		return strings.Split(strings.ReplaceAll(string(b), "/known", "/things"), `"request_id"`)[0]
+	}
+	if strip(muxBody) != strip(body) {
+		t.Errorf("not the answer the mux gives:\n mux %s\n got %s", muxBody, body)
+	}
+}

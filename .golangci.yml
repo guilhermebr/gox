@@ -20,12 +20,22 @@ linters:
   enable:
     - depguard
     - errcheck
+    - exhaustive
+    - gochecksumtype
     - govet
     - misspell
     - revive
     - staticcheck
     - unused
   settings:
+    # A switch over an enum (a named type with constants) or over a sealed
+    # interface marked //sumtype:decl must name every member. A default
+    # clause opts a switch out, so leave it off wherever a new member should
+    # break the build.
+    exhaustive:
+      default-signifies-exhaustive: true
+    gochecksumtype:
+      default-signifies-exhaustive: true
     revive:
       rules:
         - name: exported

@@ -2,6 +2,7 @@ package gox
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/guilhermebr/gox/pkg/httpx"
@@ -59,3 +60,14 @@ func ParsePage(r *http.Request, def, ceiling int) (Page, error) {
 // EncodeCursor turns the sort key of the last item of a page into the
 // opaque cursor clients send back as after; Page.Cursor decodes it.
 func EncodeCursor(v any) (string, error) { return httpx.EncodeCursor(v) }
+
+// MethodNotAllowed answers 405 in the error envelope and lists the methods
+// the path does take in the Allow header: the answer the mux gives for its
+// own routes, for a handler that routes requests itself (a generated API
+// server, a proxy, a catch-all).
+func MethodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string) {
+	if len(allowed) > 0 {
+		w.Header().Set("Allow", strings.Join(allowed, ", "))
+	}
+	Error(w, r, Unimplemented("method %s is not allowed on %s", r.Method, r.URL.Path).WithHTTPStatus(http.StatusMethodNotAllowed))
+}

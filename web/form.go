@@ -192,6 +192,8 @@ func setField(field reflect.Value, values []string, r rules) string {
 			return "required"
 		}
 		field.Set(reflect.ValueOf(out))
+	default:
+		// Any other kind is not a form field and is left as it is.
 	}
 	return ""
 }
