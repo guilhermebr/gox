@@ -293,3 +293,23 @@ an in-memory history; when that is gone it gets a `resync` event
 once, so treat events as a hint to update, not as the record.
 `docs/recipes/push-server-sent-events.md` is the complete version, with the
 client code; `examples/sse` runs it.
+
+## 11. Domain types
+
+Go has no sum types, no enums and one "absent" value. gox picks one
+convention for each, and the lint preset `gox new` writes makes the build
+fail when it is not followed:
+
+- An enum is a string type with constants and a `Valid` method; a union is
+  a sealed interface marked `//sumtype:decl`. A switch over either names
+  every case and has no `default`: `exhaustive` and `gochecksumtype` report
+  the one that is missing when a case is added.
+- A PATCH body uses `opt.Field[T]` (`pkg/opt`), which tells "not sent",
+  "null" and a value apart. `opt.Put(&set, "note", in.Note)` adds the
+  column only when it was sent and `set.SQL(1)` returns the assignments;
+  `opt.Merge` does the same for the keys of a jsonb column.
+- A json or jsonb column is a `postgres.JSONB[T]` in the row struct.
+- Money is `monetary.Money`: minor units and a currency, never a float.
+
+`docs/recipes/patch-a-record.md` is the complete PATCH; ADR 0019 has the
+reasons.

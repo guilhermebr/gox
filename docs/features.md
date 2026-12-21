@@ -26,14 +26,16 @@ go mod init github.com/guilhermebr/gox/redis
 go get github.com/redis/go-redis/v9
 ```
 
-Until the root is tagged, add to `go.mod`:
+Require the latest released root and add `./redis` to the repository's
+`go.work`, which is what makes the working tree win locally:
 
 ```
-require github.com/guilhermebr/gox v0.0.0
-replace github.com/guilhermebr/gox => ../
+go get github.com/guilhermebr/gox@latest
 ```
 
-and `./redis` to the repository's `go.work`.
+Do not add a `replace` back to the root: Go ignores a replace in a
+dependency's go.mod, so a module that needs one is broken for everyone who
+imports it by version.
 
 ## 2. Config
 
