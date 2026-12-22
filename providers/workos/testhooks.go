@@ -25,7 +25,13 @@ func sessionFromUnverified(accessToken string, bearer bool) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("workos: access token payload: %w", err)
 	}
-	var c sdk.JWTClaims
+	// Stricter than sessionOf, which ignores a sub or feature_flags that does
+	// not fit: in a test that is a mistake in the claims.
+	var c struct {
+		sdk.JWTClaims
+		Sub          string   `json:"sub"`
+		FeatureFlags []string `json:"feature_flags"`
+	}
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return nil, fmt.Errorf("workos: access token claims: %w", err)
 	}

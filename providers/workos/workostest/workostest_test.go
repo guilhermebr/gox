@@ -57,6 +57,8 @@ func TestNewSessionPanicsOnClaimsNoTokenCouldCarry(t *testing.T) {
 	for name, c := range map[string]map[string]any{
 		"not JSON":         {"email": make(chan int)},
 		"wrong claim type": {"permissions": "invoices:read"},
+		"wrong sub":        {"sub": 123},
+		"wrong flags":      {"feature_flags": "new-billing"},
 	} {
 		func() {
 			defer func() {
