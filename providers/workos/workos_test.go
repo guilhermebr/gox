@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -145,10 +146,17 @@ func (f *fake) newRefreshToken() string {
 }
 
 func (f *fake) accessToken(org string, ttl time.Duration) string {
-	tok := gojwt.NewWithClaims(gojwt.SigningMethodRS256, gojwt.MapClaims{
+	return f.accessTokenWith(org, ttl, nil)
+}
+
+// accessTokenWith is accessToken plus the claims a JWT template adds.
+func (f *fake) accessTokenWith(org string, ttl time.Duration, extra map[string]any) string {
+	claims := gojwt.MapClaims{
 		"iss": f.iss, "sub": "user_01", "sid": "session_01", "org_id": org, "role": "admin",
 		"permissions": []string{"invoices:read"}, "feature_flags": []string{"new-billing"}, "exp": time.Now().Add(ttl).Unix(),
-	})
+	}
+	maps.Copy(claims, extra)
+	tok := gojwt.NewWithClaims(gojwt.SigningMethodRS256, claims)
 	tok.Header["kid"] = "k1"
 	s, err := tok.SignedString(f.key)
 	if err != nil {
@@ -824,5 +832,208 @@ func TestABlipInTheSDKsKeyFetchDoesNotSignUsersOut(t *testing.T) {
 	}
 	if sessionCookie(c, base) == "" {
 		t.Fatal("a token that verifies against the published keys must not be signed out while the SDK waits to retry")
+	}
+}
+
+// capture registers GET /capture, which hands the request's session to the
+// test (nil when the request is anonymous).
+func capture(got **workos.Session) func(a *gox.App) {
+	return func(a *gox.App) {
+		a.HandleFunc("GET /capture", func(w http.ResponseWriter, r *http.Request) {
+			*got, _ = workos.SessionFrom(r)
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
+}
+
+func bearerSession(t *testing.T, extra map[string]any) (*workos.Session, string) {
+	t.Helper()
+	f := newFake(t)
+	var s *workos.Session
+	base := start(t, f, capture(&s))
+	token := f.accessTokenWith("org_1", time.Hour, extra)
+	get(t, browser(t), base+"/capture", "Authorization", "Bearer "+token)
+	if s == nil {
+		t.Fatal("the bearer token must authenticate")
+	}
+	return s, token
+}
+
+func TestABearerSessionExposesItsTokenAndClaims(t *testing.T) {
+	s, token := bearerSession(t, map[string]any{
+		"email": "ana@example.com", "email_verified": true, "nothing": nil,
+		"plan": map[string]any{"name": "pro", "seats": 5},
+		"act":  map[string]any{"sub": "admin@example.com"},
+	})
+	if s.AccessToken() != token {
+		t.Errorf("AccessToken() = %q, want the token sent", s.AccessToken())
+	}
+	if !s.Bearer() {
+		t.Error("Bearer() = false for a bearer token")
+	}
+
+	var email string
+	if ok, err := s.Claim("email", &email); !ok || err != nil || email != "ana@example.com" {
+		t.Errorf("email = %q, %v, %v", email, ok, err)
+	}
+	var verified bool
+	if ok, err := s.Claim("email_verified", &verified); !ok || err != nil || !verified {
+		t.Errorf("email_verified = %v, %v, %v", verified, ok, err)
+	}
+	var plan struct {
+		Name  string `json:"name"`
+		Seats int    `json:"seats"`
+	}
+	if ok, err := s.Claim("plan", &plan); !ok || err != nil || plan.Name != "pro" || plan.Seats != 5 {
+		t.Errorf("plan = %+v, %v, %v", plan, ok, err)
+	}
+	var act struct {
+		Sub string `json:"sub"`
+	}
+	if ok, err := s.Claim("act", &act); !ok || err != nil || act.Sub != "admin@example.com" {
+		t.Errorf("act = %+v, %v, %v", act, ok, err)
+	}
+
+	for _, name := range []string{"absent", "nothing"} {
+		v := "untouched"
+		if ok, err := s.Claim(name, &v); ok || err != nil || v != "untouched" {
+			t.Errorf("Claim(%q) = %v, %v with v = %q, want false, nil and v untouched", name, ok, err, v)
+		}
+	}
+	var n int
+	if ok, err := s.Claim("email", &n); ok || err == nil || !strings.Contains(err.Error(), `workos: claim "email"`) {
+		t.Errorf("a claim that does not fit = %v, %v, want false and an error naming it", ok, err)
+	}
+}
+
+func TestACookieSessionExposesItsToken(t *testing.T) {
+	f := newFake(t)
+	var s *workos.Session
+	base := start(t, f, capture(&s))
+	token := f.accessToken("org_1", time.Hour)
+	sealed, err := sdk.SealSession(&sdk.SessionData{AccessToken: token, RefreshToken: f.newRefreshToken()}, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := browser(t)
+	setSessionCookie(c, base, sealed)
+	get(t, c, base+"/capture")
+	if s == nil {
+		t.Fatal("the cookie must authenticate")
+	}
+	if s.AccessToken() != token {
+		t.Errorf("AccessToken() = %q, want the sealed session's token", s.AccessToken())
+	}
+	if s.Bearer() {
+		t.Error("Bearer() = true for a cookie session")
+	}
+}
+
+func TestARefreshedCookieSessionExposesTheFreshToken(t *testing.T) {
+	f := newFake(t)
+	var s *workos.Session
+	base := start(t, f, capture(&s))
+	c := browser(t)
+	setSessionCookie(c, base, f.sealed(-time.Minute))
+	get(t, c, base+"/capture")
+	if s == nil {
+		t.Fatal("the refreshed cookie must authenticate")
+	}
+	rotated, err := sdk.Unseal[sdk.SessionData](sessionCookie(c, base), password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.AccessToken() != rotated.AccessToken {
+		t.Errorf("AccessToken() = %q, want the fresh token in the rotated cookie", s.AccessToken())
+	}
+	if s.Bearer() {
+		t.Error("Bearer() = true for a refreshed cookie session")
+	}
+}
+
+func TestASwitchedSessionExposesTheRegrantedToken(t *testing.T) {
+	f := newFake(t)
+	var s *workos.Session
+	base := start(t, f, func(a *gox.App) {
+		a.HandleFunc("GET /switch", func(w http.ResponseWriter, r *http.Request) {
+			var err error
+			if s, err = workos.SwitchOrganization(w, r, "org_2"); err != nil {
+				gox.Error(w, r, err)
+			}
+		})
+	})
+	c := browser(t)
+	setSessionCookie(c, base, f.sealed(time.Hour))
+	get(t, c, base+"/switch")
+	if s == nil {
+		t.Fatal("the switch must return a session")
+	}
+	var org string
+	if ok, err := s.Claim("org_id", &org); !ok || err != nil || org != "org_2" {
+		t.Errorf("org_id = %q, %v, %v, want the re-granted token's", org, ok, err)
+	}
+	if s.AccessToken() == "" || s.Bearer() {
+		t.Errorf("AccessToken() empty = %v, Bearer() = %v", s.AccessToken() == "", s.Bearer())
+	}
+}
+
+func TestACookieIsNoFallbackForAnInvalidBearerToken(t *testing.T) {
+	f := newFake(t)
+	var s *workos.Session
+	base := start(t, f, capture(&s))
+	c := browser(t)
+	setSessionCookie(c, base, f.sealed(time.Hour))
+	get(t, c, base+"/capture")
+	if s == nil {
+		t.Fatal("the cookie alone must authenticate")
+	}
+	get(t, c, base+"/capture", "Authorization", "Bearer "+f.accessToken("org_1", -time.Minute))
+	if s != nil {
+		t.Fatalf("a valid cookie answered for an invalid bearer token: Bearer() = %v", s.Bearer())
+	}
+}
+
+func TestAZeroSessionHasNoTokenAndNoClaims(t *testing.T) {
+	s := &workos.Session{UserID: "user_01"}
+	var sub string
+	if ok, err := s.Claim("sub", &sub); ok || err != nil {
+		t.Errorf("Claim = %v, %v, want false, nil", ok, err)
+	}
+	if s.AccessToken() != "" || s.Bearer() {
+		t.Errorf("AccessToken() = %q, Bearer() = %v", s.AccessToken(), s.Bearer())
+	}
+}
+
+func TestPrintingASessionNeverShowsTheToken(t *testing.T) {
+	s, token := bearerSession(t, map[string]any{"email": "secret-claim@example.com"})
+	type wrapper struct{ session workos.Session }
+
+	out := map[string]string{}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		out["pointer "+verb] = fmt.Sprintf(verb, s)
+		out["value "+verb] = fmt.Sprintf(verb, *s)
+		// fmt calls no method on an unexported field, so a String or a
+		// LogValue on Session would not be enough here.
+		out["nested "+verb] = fmt.Sprintf(verb, wrapper{*s})
+	}
+	for name, handler := range map[string]func(*syncBuffer) slog.Handler{
+		"slog text": func(b *syncBuffer) slog.Handler { return slog.NewTextHandler(b, nil) },
+		"slog json": func(b *syncBuffer) slog.Handler { return slog.NewJSONHandler(b, nil) },
+	} {
+		b := &syncBuffer{}
+		slog.New(handler(b)).Info("session", slog.Any("pointer", s), slog.Any("value", *s))
+		out[name] = b.String()
+	}
+
+	payload := strings.Split(token, ".")[1]
+	for name, got := range out {
+		if !strings.Contains(got, "user_01") {
+			t.Errorf("%s does not print the session at all: %s", name, got)
+		}
+		for _, secret := range []string{token, payload, "secret-claim@example.com"} {
+			if strings.Contains(got, secret) || strings.Contains(got, fmt.Sprintf("%x", secret)) {
+				t.Errorf("%s shows the token or its claims: %s", name, got)
+			}
+		}
 	}
 }

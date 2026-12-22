@@ -66,6 +66,12 @@ memberships, invitations, widgets). A service that shares its session cookie
 with an application on another WorkOS SDK plugs its layout in with
 `workos.WithSessionCodec`.
 
+`s.AccessToken()` is the verified access token, to forward to another service
+as `Authorization: Bearer`; `s.Claim("email", &email)` reads a claim a JWT
+template added; `s.Bearer()` is false when the session cookie authenticated
+the request. `providers/workos/README.md` has the examples, and
+`providers/workos/workostest` builds sessions for tests.
+
 Access tokens are verified against the issuer AuthKit signs with,
 `https://api.workos.com/user_management/<client id>` (the same path under
 `SHOP_WORKOS_BASE_URL` against an emulator), so a single-application AuthKit

@@ -2,7 +2,9 @@ package workos
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -24,6 +26,57 @@ type Session struct {
 	FeatureFlags   []string                              // WorkOS feature flags enabled for this user and organization
 	User           *sdk.User                             // display profile sealed in the cookie; nil for bearer tokens
 	Impersonator   *sdk.AuthenticateResponseImpersonator // set when a WorkOS admin impersonates the user
+
+	// verified is nil for a Session the provider did not build. fmt and slog
+	// print unexported fields too, and follow a pointer to a struct for a
+	// verb that does not fit it (%s); they never follow a pointer to a
+	// pointer, so the token does not reach a log.
+	verified **verifiedToken
+}
+
+// verifiedToken is the access token a session was authenticated from.
+type verifiedToken struct {
+	raw    string
+	claims map[string]json.RawMessage
+	bearer bool // from the Authorization header, not from the session cookie
+}
+
+func (s *Session) token() verifiedToken {
+	if s.verified == nil {
+		return verifiedToken{}
+	}
+	return **s.verified
+}
+
+// AccessToken is the access token this session was authenticated from: the
+// bearer token of an API request, or the cookie session's token (the fresh
+// one when this request refreshed it). Empty for a Session the provider did
+// not build. It is a credential: forward it, never log it.
+func (s *Session) AccessToken() string {
+	return s.token().raw
+}
+
+// Claim decodes the named claim of the session's verified access token into
+// v, as encoding/json does. ok is false when the token has no such claim or
+// the claim is null; err is set, and ok false, when the claim does not fit
+// v. It reads only what the provider verified: a Session it did not build
+// has no claims.
+func (s *Session) Claim(name string, v any) (ok bool, err error) {
+	raw, found := s.token().claims[name]
+	if !found || string(raw) == "null" {
+		return false, nil
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return false, fmt.Errorf("workos: claim %q: %w", name, err)
+	}
+	return true, nil
+}
+
+// Bearer reports whether this session was authenticated from the request's
+// Authorization: Bearer token, and not from the session cookie. False for a
+// Session the provider did not build.
+func (s *Session) Bearer() bool {
+	return s.token().bearer
 }
 
 type sessionKey struct{}
@@ -69,7 +122,7 @@ func (f *feature) sessions(next http.Handler) http.Handler {
 			st.data = &sdk.SessionData{AccessToken: token}
 			res, err := f.authenticate(r.Context(), st.data)
 			if err == nil && res.Authenticated {
-				st.session = sessionOf(res, token)
+				st.session = sessionOf(res, token, true)
 			} else if f.log.Enabled(r.Context(), slog.LevelDebug) {
 				// Debug: API callers with stale or foreign tokens are routine.
 				f.log.DebugContext(r.Context(), "workos bearer token rejected",
@@ -154,7 +207,7 @@ func (f *feature) resolve(w http.ResponseWriter, r *http.Request, sealed string)
 		f.clearCookie(w, r)
 		return nil, nil
 	}
-	return data, sessionOf(res, data.AccessToken)
+	return data, sessionOf(res, data.AccessToken, false)
 }
 
 // authenticate lets the SDK verify the access token (signature against the
@@ -295,15 +348,22 @@ func SwitchOrganization(w http.ResponseWriter, r *http.Request, organizationID s
 	if err := st.f.writeCookie(w, r, fresh); err != nil {
 		return nil, err
 	}
-	return sessionOf(res, fresh.AccessToken), nil
+	return sessionOf(res, fresh.AccessToken, false), nil
 }
 
-func sessionOf(res *sdk.AuthenticateSessionResult, accessToken string) *Session {
+// sessionOf builds the session of an access token the SDK has verified;
+// bearer says it came from the Authorization header.
+func sessionOf(res *sdk.AuthenticateSessionResult, accessToken string, bearer bool) *Session {
+	verified := &verifiedToken{raw: accessToken, claims: tokenClaims(accessToken), bearer: bearer}
 	s := &Session{
 		ID: res.SessionID, OrganizationID: res.OrganizationID, Role: res.Role,
 		Permissions: res.Permissions, Entitlements: res.Entitlements, User: res.User, Impersonator: res.Impersonator,
+		verified: &verified,
 	}
-	s.UserID, s.FeatureFlags = tokenClaims(accessToken)
+	// The SDK's result does not carry these two. It does not check their
+	// type either, so one that does not fit is not an error here.
+	_, _ = s.Claim("sub", &s.UserID)
+	_, _ = s.Claim("feature_flags", &s.FeatureFlags)
 	if s.UserID == "" && res.User != nil {
 		s.UserID = res.User.ID
 	}

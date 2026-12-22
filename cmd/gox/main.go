@@ -162,6 +162,7 @@ func spec(root string) llmdoc.Spec {
 			{Title: "supabase", ImportPath: "github.com/guilhermebr/gox/providers/supabase", Dir: filepath.Join(root, "providers", "supabase"), Config: "Config", Section: "SUPABASE", DeclaredBy: "supabase.Enable()"},
 			{Title: "temporal", ImportPath: "github.com/guilhermebr/gox/providers/temporal", Dir: filepath.Join(root, "providers", "temporal"), Config: "Config", Section: "TEMPORAL", DeclaredBy: "temporal.Enable()"},
 			{Title: "workos", ImportPath: "github.com/guilhermebr/gox/providers/workos", Dir: filepath.Join(root, "providers", "workos"), Config: "Config", Section: "WORKOS", DeclaredBy: "workos.Enable()"},
+			{Title: "workostest (sessions and authenticated requests for tests)", ImportPath: "github.com/guilhermebr/gox/providers/workos/workostest", Dir: filepath.Join(root, "providers", "workos", "workostest")},
 			{Title: "web", ImportPath: "github.com/guilhermebr/gox/web", Dir: filepath.Join(root, "web"), Config: "Config", Section: "WEB", DeclaredBy: "web.Enable()"},
 		},
 	}

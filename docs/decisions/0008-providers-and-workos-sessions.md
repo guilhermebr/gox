@@ -42,6 +42,7 @@ first one with real behaviour beyond "build a client" is WorkOS.
 - Bearer access tokens and cookies produce the same `Session`, so handlers
   do not care how the caller authenticated. `Session.User` is nil for
   bearer tokens: the profile is sealed in the cookie, not in the token.
+  An API that accepts only one of the two asks `Session.Bearer`.
 - Authorization stays in the service: the provider exposes role and
   permissions, it does not enforce them.
 - A service verifying tokens from any other identity provider uses

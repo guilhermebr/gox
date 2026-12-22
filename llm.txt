@@ -265,6 +265,7 @@ Facts to rely on:
 - gox/web pages: serve `a.Handler()` the same way; it carries the web middleware `web.Render` needs. Test a templ component alone with `component.Render(ctx, &buf)`.
 - Object storage: `storagetest.New()` (`github.com/guilhermebr/gox/pkg/storage/storagetest`) is an in-memory `storage.Bucket`. `Upload(url, headers, body)` plays the browser's PUT to a URL from `PresignPut` and is refused, like S3, when the type, size or MD5 differs from what was signed; `Has`, `Deleted` and `Links` are for assertions.
 - Mail: `mail.Recorder` keeps what was sent. `resend.Enable()` with an empty `<PREFIX>_RESEND_API_KEY` is off: `resend.Configured(a)` is false and `Send` returns `resend.ErrNotConfigured`.
+- WorkOS sessions: `workostest.WithSession(r, workostest.NewSession(claims))` (`github.com/guilhermebr/gox/providers/workos/workostest`) authenticates a request without a token or a key. Pass it to the handler, or to an app built without `workos.WithSessions()`: that middleware authenticates the request again and replaces the session.
 
 ## API: gox (root)
 
@@ -919,6 +920,9 @@ func WithSessions() Option  // WithSessions authenticates every request: the sea
 type Session struct{ ID string; UserID string; OrganizationID string; Role string; Permissions []string; Entitlements []string; FeatureFlags []string; User *sdk.User; Impersonator *sdk.AuthenticateResponseImpersonator }  // Session is the authenticated caller of a request.
 func SessionFrom(r *http.Request) (*Session, bool)  // SessionFrom returns the request's session; ok is false for anonymous requests.
 func SwitchOrganization(w http.ResponseWriter, r *http.Request, organizationID string) (*Session, error)  // SwitchOrganization re-grants the request's session into another organization the user belongs to, rotates the cookie and returns the new session (the one SessionFrom holds is the old one for the rest of this request).
+func (s *Session) AccessToken() string  // AccessToken is the access token this session was authenticated from: the bearer token of an API request, or the cookie session's token (the fresh one when this request refreshed it).
+func (s *Session) Bearer() bool  // Bearer reports whether this session was authenticated from the request's Authorization: Bearer token, and not from the session cookie.
+func (s *Session) Claim(name string, v any) (ok bool, err error)  // Claim decodes the named claim of the session's verified access token into v, as encoding/json does.
 type SessionCodec interface { Seal(data *sdk.SessionData, password string) (string, error) Unseal(sealed, password string) (*sdk.SessionData, error) }  // SessionCodec seals and unseals the session cookie value.
 func Callback(a *gox.App) http.HandlerFunc  // Callback returns the handler for the redirect URI: it checks the state, exchanges the code, writes the session cookie and redirects to the path Login remembered (or "/").
 func Enable(opts ...Option) gox.Option  // Enable registers the WORKOS config section and builds the API client.
@@ -927,6 +931,7 @@ func From(a *gox.App) *sdk.Client  // From returns the WorkOS API client.
 func Login(a *gox.App) http.HandlerFunc  // Login returns the handler that starts an AuthKit sign-in: it redirects to the hosted login and remembers ?return_to= (local paths only) for Callback.
 func Logout(a *gox.App) http.HandlerFunc  // Logout returns the handler that clears the session cookie and redirects to the WorkOS logout URL, which ends the session there and returns to ?return_to= when the application configured it as a logout redirect.
 func RequireSession(next http.HandlerFunc) http.HandlerFunc  // RequireSession wraps a handler so anonymous requests get a 401.
+func TestHooks(testhook.Key) (newSession func(accessToken string, bearer bool) (*Session, error), withSession func(*http.Request, *Session) *http.Request)  // TestHooks is for the workostest package only: use workostest.NewSession and workostest.WithSession.
 func VerifyWebhook(a *gox.App, r *http.Request) (*sdk.EventSchema, error)  // VerifyWebhook reads the request body, checks the WorkOS-Signature header against WORKOS_WEBHOOK_SECRET and returns the event.
 ```
 
@@ -942,6 +947,16 @@ func VerifyWebhook(a *gox.App, r *http.Request) (*sdk.EventSchema, error)  // Ve
 <PREFIX>_WORKOS_BASE_URL (string): API base URL; leave empty for api.workos.com (set it for an emulator)
 <PREFIX>_WORKOS_ISSUER (string): trusted access-token issuer; empty is <BASE_URL or https://api.workos.com>/user_management/<CLIENT_ID>; set it to the tokens' iss for a custom auth domain or a non-default application or https://api.workos.com/ for the old default
 <PREFIX>_WORKOS_WEBHOOK_SECRET (string, secret): signing secret of the webhook endpoint; required by workos.VerifyWebhook
+
+## API: workostest (sessions and authenticated requests for tests)
+
+import "github.com/guilhermebr/gox/providers/workos/workostest"
+
+```go
+func NewCookieSession(claims map[string]any) *workos.Session  // NewCookieSession is NewSession for a session authenticated from the cookie: Bearer() answers false.
+func NewSession(claims map[string]any) *workos.Session  // NewSession is a session as the provider builds it from a verified bearer access token carrying the claims (Bearer() answers true).
+func WithSession(r *http.Request, s *workos.Session) *http.Request  // WithSession returns r carrying s, so workos.SessionFrom(r) answers it; a nil s is an anonymous request.
+```
 
 ## API: web
 
