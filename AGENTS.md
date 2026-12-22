@@ -95,7 +95,7 @@ root version that is not fetchable yet:
 Released so far: root at `v0.4.0`; `postgres` at `v0.2.2`; `web` at
 `v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `jobs`, `openapi`, `providers/temporal`,
 `providers/posthog` at `v0.1.2`; `providers/s3` at `v0.1.3`;
-`providers/workos` at `v0.1.5`; `providers/resend` at `v0.1.1`. The nested
+`providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. The nested
 modules still require root `v0.2.2`. The rest (`providers/mailgun`, `providers/stripe`,
 `providers/supabase`) still carry `v0.0.0` and a local `replace`; they are
 unreleased, and the first consumer to need one triggers the steps above.
