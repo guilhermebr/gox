@@ -406,7 +406,7 @@ import "github.com/guilhermebr/gox/postgres"
 var ErrSSETooLarge error  // ErrSSETooLarge is returned by SSETransport for an update whose encoded form exceeds what NOTIFY carries (about 7.9 KB).
 type Config struct{ URL string; MaxConns int32; MinConns int32; MaxConnLifetime time.Duration; MaxConnIdleTime time.Duration; HealthCheckPeriod time.Duration; ConnectTimeout time.Duration; Migrate bool; MigrationsTable string }  // Config is the POSTGRES config section: BILLING_POSTGRES_URL and friends under a service prefixed BILLING.
 func (c *Config) Validate() error  // Validate checks the section after loading.
-type JSONB struct{ V T; Valid bool }  // JSONB is a json or jsonb column read and written as a T, so a document column has a Go type instead of a map[string]any or raw bytes: type coverage struct { Carrier string `json:"carrier"` Limit int64 `json:"limitCents"` } var c postgres.JSONB[coverage] err := tx.QueryRow(ctx, "SELECT coverage FROM policies WHERE id = $1", id).Scan(&c) if c.Valid { use(c.V) } _, err = tx.Exec(ctx, "UPDATE policies SET coverage = $1 WHERE id = $2", postgres.JSONBOf(cov), id) A SQL NULL scans as Valid false and a JSONB that is not Valid writes NULL, like sql.Null.
+type JSONB struct{ V T; Valid bool }  // JSONB is a json or jsonb column read and written as a T, so a document column has a Go type instead of a map[string]any or raw bytes: type shipping struct { Method string `json:"method"` Cost int64 `json:"costCents"` } var c postgres.JSONB[shipping] err := tx.QueryRow(ctx, "SELECT shipping FROM orders WHERE id = $1", id).Scan(&c) if c.Valid { use(c.V) } _, err = tx.Exec(ctx, "UPDATE orders SET shipping = $1 WHERE id = $2", postgres.JSONBOf(s), id) A SQL NULL scans as Valid false and a JSONB that is not Valid writes NULL, like sql.Null.
 func JSONBOf[T any](v T) JSONB[T]  // JSONBOf returns a valid JSONB holding v.
 func (j JSONB[T]) MarshalJSON() ([]byte, error)  // MarshalJSON writes V, or null when not Valid, so a JSONB can sit in a response struct.
 func (j *JSONB[T]) Scan(src any) error  // Scan reads the column: NULL as not Valid, a document into V.
@@ -1071,15 +1071,15 @@ if set.Empty() { return current, nil }
 assignments, args := set.SQL(1)                         // "note = $1, updated_at = $2" and their values
 
 var merge opt.Merge                                      // a jsonb column: merge, never replace
-opt.PutKey(&merge, "carrier", in.Carrier)                // null removes the key
-expr, args, err := merge.SQL("coverage", 1)              // (COALESCE(coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]
+opt.PutKey(&merge, "method", in.Method)                  // null removes the key
+expr, args, err := merge.SQL("shipping", 1)              // (COALESCE(shipping, '{}'::jsonb) || $1::jsonb) - $2::text[]
 ```
 
 `Set` takes unqualified column names (`note`, not `orders.note`: PostgreSQL refuses a table name on the left of SET) and panics on anything else; `Merge.SQL` accepts a qualified one. `Merge` is one level deep: a key holding an object is replaced whole. Putting the same key twice keeps the last one that was sent.
 
 ## Postgres: typed jsonb
 
-`postgres.JSONB[T]` is a json/jsonb column as a T: `Scan`/`Value`, `Valid` false for SQL NULL, `postgres.JSONBOf(v)` to write. Works in `Scan`, `pgx.RowToStructByName` and as an argument (`coverage @> $1`). Keys T has no field for are dropped on the next write: give T every field, or update the column with `opt.Merge`.
+`postgres.JSONB[T]` is a json/jsonb column as a T: `Scan`/`Value`, `Valid` false for SQL NULL, `postgres.JSONBOf(v)` to write. Works in `Scan`, `pgx.RowToStructByName` and as an argument (`shipping @> $1`). Keys T has no field for are dropped on the next write: give T every field, or update the column with `opt.Merge`.
 
 ## Money
 

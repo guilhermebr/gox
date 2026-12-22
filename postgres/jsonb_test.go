@@ -7,24 +7,24 @@ import (
 	"github.com/guilhermebr/gox/postgres"
 )
 
-type coverage struct {
-	Carrier string   `json:"carrier"`
-	Limit   int64    `json:"limitCents"`
-	Tags    []string `json:"tags,omitempty"`
+type shipping struct {
+	Method string   `json:"method"`
+	Cost   int64    `json:"costCents"`
+	Tags   []string `json:"tags,omitempty"`
 }
 
 func TestJSONBScan(t *testing.T) {
-	var c postgres.JSONB[coverage]
-	if err := c.Scan([]byte(`{"carrier":"acme","limitCents":5000}`)); err != nil {
+	var c postgres.JSONB[shipping]
+	if err := c.Scan([]byte(`{"method":"express","costCents":5000}`)); err != nil {
 		t.Fatal(err)
 	}
-	if !c.Valid || c.V.Carrier != "acme" || c.V.Limit != 5000 {
+	if !c.Valid || c.V.Method != "express" || c.V.Cost != 5000 {
 		t.Errorf("bytes: got %+v", c)
 	}
-	if err := c.Scan(`{"carrier":"other"}`); err != nil || c.V.Carrier != "other" || c.V.Limit != 0 {
+	if err := c.Scan(`{"method":"pickup"}`); err != nil || c.V.Method != "pickup" || c.V.Cost != 0 {
 		t.Errorf("text must replace the value, not merge into it: got %+v, %v", c, err)
 	}
-	if err := c.Scan(nil); err != nil || c.Valid || c.V.Carrier != "" {
+	if err := c.Scan(nil); err != nil || c.Valid || c.V.Method != "" {
 		t.Errorf("NULL: got %+v, %v", c, err)
 	}
 	if err := c.Scan(`["not","an","object"]`); err == nil {
@@ -36,11 +36,11 @@ func TestJSONBScan(t *testing.T) {
 }
 
 func TestJSONBValue(t *testing.T) {
-	got, err := postgres.JSONBOf(coverage{Carrier: "acme", Limit: 1}).Value()
-	if err != nil || got != `{"carrier":"acme","limitCents":1}` {
+	got, err := postgres.JSONBOf(shipping{Method: "express", Cost: 1}).Value()
+	if err != nil || got != `{"method":"express","costCents":1}` {
 		t.Errorf("got %v (%T), %v", got, got, err)
 	}
-	if got, err := (postgres.JSONB[coverage]{}).Value(); err != nil || got != nil {
+	if got, err := (postgres.JSONB[shipping]{}).Value(); err != nil || got != nil {
 		t.Errorf("not valid must write NULL: got %v, %v", got, err)
 	}
 	if got, _ := postgres.JSONBOf[map[string]int](nil).Value(); got != "null" {
@@ -50,14 +50,14 @@ func TestJSONBValue(t *testing.T) {
 
 func TestJSONBInAResponse(t *testing.T) {
 	type row struct {
-		Coverage postgres.JSONB[coverage] `json:"coverage"`
+		Shipping postgres.JSONB[shipping] `json:"shipping"`
 	}
-	out, err := json.Marshal([]row{{postgres.JSONBOf(coverage{Carrier: "acme"})}, {}})
-	if err != nil || string(out) != `[{"coverage":{"carrier":"acme","limitCents":0}},{"coverage":null}]` {
+	out, err := json.Marshal([]row{{postgres.JSONBOf(shipping{Method: "express"})}, {}})
+	if err != nil || string(out) != `[{"shipping":{"method":"express","costCents":0}},{"shipping":null}]` {
 		t.Errorf("got %s, %v", out, err)
 	}
 	var back []row
-	if err := json.Unmarshal(out, &back); err != nil || !back[0].Coverage.Valid || back[1].Coverage.Valid {
+	if err := json.Unmarshal(out, &back); err != nil || !back[0].Shipping.Valid || back[1].Shipping.Valid {
 		t.Errorf("got %+v, %v", back, err)
 	}
 }

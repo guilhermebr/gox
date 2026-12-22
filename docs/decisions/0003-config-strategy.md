@@ -5,16 +5,15 @@ Status: accepted
 
 ## Context
 
-The audited services parsed configuration between one and five times per
-boot from independently defined structs, so no single place knew what the
-service's environment looked like and `--help` covered a fraction of it.
-Three of four used unprefixed variables; one used a `PORTAL_` prefix. All
-four used `github.com/ardanlabs/conf/v3`.
+A service that grows package by package ends up parsing configuration
+several times per boot from independently defined structs, so no single
+place knows what the service's environment looks like and `--help` covers a
+fraction of it. Some services prefix their variables and some do not.
 
 ## Decision
 
 - `ardanlabs/conf/v3` stays. It is small, tag-driven, supports `required`,
-  `default`, `mask` and `--help`, and every consumer already uses it.
+  `default`, `mask` and `--help`.
 - `config.Base` holds what every service has: service name, version,
   environment, HTTP, admin, shutdown, log, OTel, HTTP client. **No datastore
   fields.**
@@ -28,7 +27,7 @@ four used `github.com/ardanlabs/conf/v3`.
   (`BILLING_HTTP_ADDR`, `BILLING_POSTGRES_URL`). `gox.WithConfigPrefix("")`
   is first-class so existing services keep their unprefixed variables.
 - `HTTP_ADDR` defaults to `:8080` and honors `PORT` when unset, because
-  Tsuru, Fly and Heroku inject it.
+  platforms such as Fly and Heroku inject it.
 - Fields set on the struct before loading act as defaults; conf keeps
   non-zero values. `gox.WithVersion` and `gox.WithShutdownTimeout` work this
   way, so the environment can still override them.

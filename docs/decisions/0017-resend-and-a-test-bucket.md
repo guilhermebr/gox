@@ -5,11 +5,11 @@ Status: accepted
 
 ## Context
 
-Two services sending through Resend had each written their own sender: one
-on the official SDK with retries and an idempotency key, one on raw HTTP
-with neither. Both also carried an in-memory `storage.Bucket` for tests,
-with different strictness: one checked a direct upload against what the
-presigned URL allowed, the other accepted anything.
+Without a Resend provider each service writes its own sender, and the
+copies diverge: one on the official SDK with retries and an idempotency key,
+another on raw HTTP with neither. The same happens to an in-memory
+`storage.Bucket` written for tests: one copy checks a direct upload against
+what the presigned URL allowed, another accepts anything.
 
 0014 says there is no queue inside a sender and that retries come from a
 `gox/jobs` worker. That holds for mail that can wait. A sign-in link is

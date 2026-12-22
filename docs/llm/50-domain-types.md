@@ -63,15 +63,15 @@ if set.Empty() { return current, nil }
 assignments, args := set.SQL(1)                         // "note = $1, updated_at = $2" and their values
 
 var merge opt.Merge                                      // a jsonb column: merge, never replace
-opt.PutKey(&merge, "carrier", in.Carrier)                // null removes the key
-expr, args, err := merge.SQL("coverage", 1)              // (COALESCE(coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]
+opt.PutKey(&merge, "method", in.Method)                  // null removes the key
+expr, args, err := merge.SQL("shipping", 1)              // (COALESCE(shipping, '{}'::jsonb) || $1::jsonb) - $2::text[]
 ```
 
 `Set` takes unqualified column names (`note`, not `orders.note`: PostgreSQL refuses a table name on the left of SET) and panics on anything else; `Merge.SQL` accepts a qualified one. `Merge` is one level deep: a key holding an object is replaced whole. Putting the same key twice keeps the last one that was sent.
 
 ## Postgres: typed jsonb
 
-`postgres.JSONB[T]` is a json/jsonb column as a T: `Scan`/`Value`, `Valid` false for SQL NULL, `postgres.JSONBOf(v)` to write. Works in `Scan`, `pgx.RowToStructByName` and as an argument (`coverage @> $1`). Keys T has no field for are dropped on the next write: give T every field, or update the column with `opt.Merge`.
+`postgres.JSONB[T]` is a json/jsonb column as a T: `Scan`/`Value`, `Valid` false for SQL NULL, `postgres.JSONBOf(v)` to write. Works in `Scan`, `pgx.RowToStructByName` and as an argument (`shipping @> $1`). Keys T has no field for are dropped on the next write: give T every field, or update the column with `opt.Merge`.
 
 ## Money
 

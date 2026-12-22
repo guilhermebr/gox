@@ -134,8 +134,8 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
 | OpenTelemetry traces and metrics, Prometheus on the admin port | every service on the same dashboards with the same metric names |
 | coded errors with a public-safe message and one JSON envelope | clients see one shape from handlers and the framework alike; causes go to logs, never to clients (ADR 0004) |
 | an explicit staged lifecycle, no DI container | start order is fixed by stage, readable, and shutdown is the exact reverse (ADR 0002) |
-| pgx plus golang-migrate on a dedicated connection | what every consumer already used, minus the incident that starved a pool under a rolling deploy (ADR 0006) |
-| templ, Alpine.js, HTMX 2, Tailwind standalone CLI, embedded hashed assets | what the existing HTML apps converged on; no Node at build or run time (ADR 0007) |
+| pgx plus golang-migrate on a dedicated connection | plain SQL files and no ORM; the migration lock never takes a connection from the pool (ADR 0006) |
+| templ, Alpine.js, HTMX 2, Tailwind standalone CLI, embedded hashed assets | one fixed stack for server-rendered HTML; no Node at build or run time (ADR 0007) |
 | server-sent events with topics, fanned out over Postgres LISTEN/NOTIFY | push over plain HTTP with the auth the service already has, and no broker to run (ADR 0016) |
 | sealed interfaces, string enums and `opt.Field`, checked by `exhaustive` and `gochecksumtype` | Go has no sum types, no enums and one "absent" value; one convention for each and a linter that fails the build when a case is missing (ADR 0019) |
 | nested modules, one per feature | a consumer's module graph contains only what it imports (ADR 0000) |

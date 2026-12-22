@@ -269,18 +269,18 @@ func TestMergeWritesSentKeysAndRemovesNullOnes(t *testing.T) {
 	if !m.Empty() {
 		t.Error("the zero merge must be empty")
 	}
-	opt.PutKey(&m, "carrier", opt.Value("acme"))
-	opt.PutKey(&m, "limitCents", opt.Null[int64]())
+	opt.PutKey(&m, "method", opt.Value("express"))
+	opt.PutKey(&m, "costCents", opt.Null[int64]())
 	opt.PutKey(&m, "tags", opt.Field[[]string]{})
 
-	expr, args, err := m.SQL("coverage", 2)
+	expr, args, err := m.SQL("shipping", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "(COALESCE(coverage, '{}'::jsonb) || $2::jsonb) - $3::text[]"; expr != want {
+	if want := "(COALESCE(shipping, '{}'::jsonb) || $2::jsonb) - $3::text[]"; expr != want {
 		t.Errorf("got %q, want %q", expr, want)
 	}
-	if want := []any{`{"carrier":"acme"}`, []string{"limitCents"}}; !reflect.DeepEqual(args, want) {
+	if want := []any{`{"method":"express"}`, []string{"costCents"}}; !reflect.DeepEqual(args, want) {
 		t.Errorf("args: got %#v, want %#v", args, want)
 	}
 	if m.Empty() || len(m.Set()) != 1 || len(m.Clear()) != 1 {
@@ -310,28 +310,28 @@ func TestSetPanicsOnAQualifiedColumn(t *testing.T) {
 
 func TestMergeAcceptsAQualifiedColumn(t *testing.T) {
 	var m opt.Merge
-	opt.PutKey(&m, "carrier", opt.Value("acme"))
-	expr, _, err := m.SQL("policies.coverage", 1)
+	opt.PutKey(&m, "method", opt.Value("express"))
+	expr, _, err := m.SQL("orders.shipping", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "(COALESCE(policies.coverage, '{}'::jsonb) || $1::jsonb) - $2::text[]"; expr != want {
+	if want := "(COALESCE(orders.shipping, '{}'::jsonb) || $1::jsonb) - $2::text[]"; expr != want {
 		t.Errorf("got %q, want %q", expr, want)
 	}
 }
 
 func TestMergeKeepsTheLastWriteToAKey(t *testing.T) {
 	var m opt.Merge
-	opt.PutKey(&m, "carrier", opt.Value("acme"))
-	opt.PutKey(&m, "carrier", opt.Null[string]())
-	opt.PutKey(&m, "carrier", opt.Null[string]())
-	opt.PutKey(&m, "limitCents", opt.Null[int64]())
-	opt.PutKey(&m, "limitCents", opt.Value(int64(500)))
+	opt.PutKey(&m, "method", opt.Value("express"))
+	opt.PutKey(&m, "method", opt.Null[string]())
+	opt.PutKey(&m, "method", opt.Null[string]())
+	opt.PutKey(&m, "costCents", opt.Null[int64]())
+	opt.PutKey(&m, "costCents", opt.Value(int64(500)))
 
-	if want := map[string]any{"limitCents": int64(500)}; !reflect.DeepEqual(m.Set(), want) {
+	if want := map[string]any{"costCents": int64(500)}; !reflect.DeepEqual(m.Set(), want) {
 		t.Errorf("set: got %#v, want %#v", m.Set(), want)
 	}
-	if want := []string{"carrier"}; !reflect.DeepEqual(m.Clear(), want) {
+	if want := []string{"method"}; !reflect.DeepEqual(m.Clear(), want) {
 		t.Errorf("clear: got %#v, want %#v", m.Clear(), want)
 	}
 }

@@ -10,16 +10,16 @@ import (
 // JSONB is a json or jsonb column read and written as a T, so a document
 // column has a Go type instead of a map[string]any or raw bytes:
 //
-//	type coverage struct {
-//		Carrier string `json:"carrier"`
-//		Limit   int64  `json:"limitCents"`
+//	type shipping struct {
+//		Method string `json:"method"`
+//		Cost   int64  `json:"costCents"`
 //	}
 //
-//	var c postgres.JSONB[coverage]
-//	err := tx.QueryRow(ctx, "SELECT coverage FROM policies WHERE id = $1", id).Scan(&c)
+//	var c postgres.JSONB[shipping]
+//	err := tx.QueryRow(ctx, "SELECT shipping FROM orders WHERE id = $1", id).Scan(&c)
 //	if c.Valid { use(c.V) }
 //
-//	_, err = tx.Exec(ctx, "UPDATE policies SET coverage = $1 WHERE id = $2", postgres.JSONBOf(cov), id)
+//	_, err = tx.Exec(ctx, "UPDATE orders SET shipping = $1 WHERE id = $2", postgres.JSONBOf(s), id)
 //
 // A SQL NULL scans as Valid false and a JSONB that is not Valid writes
 // NULL, like sql.Null. Keys of the document that T has no field for are

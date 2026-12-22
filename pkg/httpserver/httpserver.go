@@ -146,7 +146,7 @@ func NewMux() *http.ServeMux {
 }
 
 // RegisterHealth serves /healthz and /readyz on the public mux. Platform
-// health checks (Tsuru, Fly, Docker HEALTHCHECK) probe the app port and
+// health checks (Fly, Docker HEALTHCHECK) probe the app port and
 // cannot reach the admin server.
 func RegisterHealth(mux *http.ServeMux, reg *health.Registry) {
 	mux.Handle("GET /healthz", reg.LivenessHandler())

@@ -5,10 +5,10 @@ Status: accepted
 
 ## Context
 
-Every audited service had a hand-written switch mapping domain sentinels to
-HTTP statuses, three different JSON envelopes, and in one case fifteen
-`err.Error() == "literal"` comparisons. One service deliberately never
-echoed `err.Error()` to clients because user input ends up in it.
+Without a shared error model, each service writes its own switch mapping
+domain sentinels to HTTP statuses and its own JSON envelope, and some fall
+back to `err.Error() == "literal"` comparisons. Echoing `err.Error()` to
+clients is not an option either, because user input ends up in it.
 
 ## Decision
 

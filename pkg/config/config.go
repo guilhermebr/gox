@@ -296,7 +296,7 @@ func EnvName(prefix, key string) string {
 	return prefix + "_" + key
 }
 
-// applyPort fills HTTP.Addr from PORT (set by Tsuru, Fly, Heroku) when the
+// applyPort fills HTTP.Addr from PORT (set by Fly, Heroku) when the
 // service did not set an address explicitly.
 func applyPort(prefix string, b *Base) {
 	if b.HTTP.Addr != "" {
