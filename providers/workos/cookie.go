@@ -3,6 +3,7 @@ package workos
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -45,32 +46,37 @@ func (f *feature) sdkPassword() string {
 	return "gox-workos-transient-seal-password-0000"
 }
 
-// tokenClaims reads the claims the SDK's result does not carry, from an
-// access token the SDK has already verified.
-func tokenClaims(accessToken string) (subject string, featureFlags []string) {
-	c := peekClaims(accessToken)
-	return c.Sub, c.FeatureFlags
+// tokenClaims decodes the payload of an access token the SDK has already
+// verified, keeping each claim raw.
+func tokenClaims(accessToken string) map[string]json.RawMessage {
+	raw, err := tokenPayload(accessToken)
+	if err != nil {
+		return nil
+	}
+	var claims map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &claims)
+	return claims
 }
 
-// peekedClaims are claims read from an access token without verifying it:
-// for what the session exposes after the SDK verified the token, and for
-// explaining in the logs why a token was refused.
+// peekedClaims are claims read from an access token without verifying it,
+// to explain in the logs why it was refused.
 type peekedClaims struct {
-	Sub          string   `json:"sub"`
-	Iss          string   `json:"iss"`
-	FeatureFlags []string `json:"feature_flags"`
+	Iss string `json:"iss"`
 }
 
 func peekClaims(accessToken string) peekedClaims {
 	var claims peekedClaims
+	if raw, err := tokenPayload(accessToken); err == nil {
+		_ = json.Unmarshal(raw, &claims)
+	}
+	return claims
+}
+
+// tokenPayload is the decoded payload segment of a JWT, unverified.
+func tokenPayload(accessToken string) ([]byte, error) {
 	parts := strings.Split(accessToken, ".")
 	if len(parts) != 3 {
-		return claims
+		return nil, errors.New("not a JWT")
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return claims
-	}
-	_ = json.Unmarshal(raw, &claims)
-	return claims
+	return base64.RawURLEncoding.DecodeString(parts[1])
 }
