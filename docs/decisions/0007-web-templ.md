@@ -5,13 +5,13 @@ Status: accepted
 
 ## Context
 
-The existing server-rendered services this package was designed from are
-templ apps. What they share: templ with explicit typed
+This package is for server-rendered apps built with templ: explicit typed
 page parameters, Alpine.js for interactivity, HTMX used lightly as a form
-poster, the raw backend JWT in an `HttpOnly` cookie, flash state threaded by
-hand, no CSRF, no custom error pages, and a web layer that calls the
-service's REST API as the signed-in user (the house rule). What they lack
-is exactly what a framework should provide once.
+poster, and a web layer that calls the service's REST API as the signed-in
+user instead of reaching into the domain. Written by hand, such an app also
+needs a session cookie, flash messages, CSRF protection and error pages, and
+each app writes them differently or leaves some out. That is what a
+framework should provide once.
 
 ## Decision
 
@@ -104,7 +104,7 @@ func Form[T any](r *http.Request) (T, FieldErrors, error)
 //   tags: `form:"email,required"`, `form:"age,min=18,max=120"`, `form:"agree,required"`;
 //   types: string, int, int64, float64, bool, time.Duration, []string
 
-// backend client (WithBackend): the house rule made safe
+// backend client (WithBackend): the REST API called as the signed-in user
 type API struct{ /* unexported */ }
 func APIFrom(r *http.Request) *API                        // derived per request from a.HTTPClient() + Session.Token()
 func (a *API) Get(ctx context.Context, path string, out any) error
@@ -155,11 +155,10 @@ JSON envelope otherwise, with the same status and code either way.
 ## Consequences
 
 - One layout, one page-context struct, one form pattern, one error path.
-  The two existing apps lose their duplicated shells, their `?message=`
-  flash plumbing, their hand-rolled cookies and their shared mutable API
-  client.
+  An app built on it has no shell to duplicate, no `?message=` flash
+  plumbing, no hand-rolled cookies and no shared mutable API client.
 - Server-side session storage is not provided. If a service outgrows the
   cookie, a `Store` interface is the next feature, driven by a real
-  consumer.
+  need.
 - Datastar or HTMX 4 would change the scaffold's vendored files and the
   `IsHTMX`/`Redirect` helpers, nothing else.

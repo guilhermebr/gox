@@ -9,9 +9,10 @@ uber-go/fx, dig and wire solve "build this graph of constructors and start it
 in the right order". They do it with reflection or code generation over
 constructor signatures, and the resulting program is hard to read top to
 bottom: what starts when is decided by type resolution, not by the file in
-front of you. Every one of the four audited services wired its dependencies
-by hand in `main()`, in one case across 650 lines, and none of them used a DI
-container.
+front of you. A service that wires its dependencies by hand in `main()` reads
+top to bottom without a container, however long `main()` grows. What it has
+to get right by hand is the order things start and stop in, not how they are
+constructed.
 
 ## Decision
 

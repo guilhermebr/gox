@@ -5,13 +5,13 @@ Status: accepted
 
 ## Context
 
-All three audited services that use Postgres use `golang-migrate/migrate`
-with plain SQL files. Two run migrations at boot; one runs them as a
-separate deploy step. One of them crash-looped under a rolling deploy with
-`53300 too many connections` because golang-migrate keeps an advisory-lock
-connection open for the life of the `*sql.DB` it is handed, and it had been
-handed the shared pool. The alternative, `pressly/goose`, is equally capable
-but would be new to every consumer.
+`golang-migrate/migrate` with plain SQL files is a common way to migrate a
+Postgres schema from Go, run either at boot or as a separate deploy step. It
+has one sharp edge: golang-migrate keeps an advisory-lock connection open for
+the life of the `*sql.DB` it is handed, so a service that hands it the shared
+pool can run the server out of connections during a rolling deploy and
+crash-loop on `53300 too many connections`. The alternative, `pressly/goose`,
+is equally capable; gox picks one so every service migrates the same way.
 
 ## Decision
 
