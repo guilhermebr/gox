@@ -176,7 +176,9 @@ func SecurityHeaders() Middleware {
 
 // Timeout bounds a request: the handler's context is canceled and the
 // client gets a 504 envelope when d elapses. A client that goes away first
-// is answered 499, so it is not logged or counted as a timeout. The response
+// is answered 499, so it is not logged or counted as a timeout. The error
+// mappers in the context (httpx.WithMappers) apply to the 504, given
+// context.DeadlineExceeded, and not to the 499. The response
 // is buffered until the handler returns, so requests RouteCapture resolved to
 // a Streaming route (SSE, long polls, stream proxies) pass through untouched,
 // with no deadline.
@@ -237,7 +239,11 @@ func Timeout(d time.Duration) Middleware {
 				tw.mu.Unlock()
 				// ctx.Err is Canceled when the client went away before the
 				// deadline, and DeadlineExceeded otherwise.
-				status, env := errors.ToEnvelope(ctx.Err(), log.RequestID(ctx))
+				err := ctx.Err()
+				if errors.CodeOf(err) == errors.CodeDeadlineExceeded {
+					err = errors.Map(err, httpx.Mappers(ctx)...)
+				}
+				status, env := errors.ToEnvelope(err, log.RequestID(ctx))
 				httpx.WriteError(w, r, status, env)
 			}
 		})

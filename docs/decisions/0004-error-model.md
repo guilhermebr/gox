@@ -30,7 +30,10 @@ clients is not an option either, because user input ends up in it.
 - Services keep their own sentinels. `gox.WithErrorMapper` registers
   functions that translate them at the boundary; `gox.Error`
   applies the mappers before rendering. Nothing forces a rewrite of a
-  domain package to adopt the envelope.
+  domain package to adopt the envelope. The request timeout applies them to
+  its 504 as well, so the answer is the same whether the handler or the
+  middleware notices the deadline first; the 499 of a client that went away
+  is not mapped.
 - Every rejection produced by the framework (recovery, auth, timeout, body
   limit, 404/405) uses the same envelope. Clients never see plain text from
   one layer and JSON from another.
