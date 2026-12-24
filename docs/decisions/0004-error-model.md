@@ -14,8 +14,11 @@ clients is not an option either, because user input ends up in it.
 
 - `pkg/errors.Error` carries a `Code` (numbering and names mirror gRPC
   status codes), a public-safe `Message`, optional public `Details` and a
-  private cause. `Error()` includes the cause for logs; `Message()` is what
-  clients see.
+  private cause. `Error()` includes the message and the cause; `Message()`
+  is what clients see. A service may localize the message, so the `error`
+  field of the log line `gox.Error` writes for a 5xx leaves it out: the
+  field is the cause, or the name of the code when there is none, and the
+  full text goes to `error_message`.
 - One constructor per code (`errors.NotFound("invoice %s", id)`), `Wrap`
   to attach a cause, `CodeOf` and `HTTPStatus` that look through wrapping,
   and a fixed code→status table. Context errors map to

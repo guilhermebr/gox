@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -90,6 +91,78 @@ func TestErrorLogsServerErrorsWithTheCauseButNeverLeaksIt(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `"level":"ERROR"`) {
 		t.Fatalf("5xx must be logged at error level: %s", buf.String())
+	}
+}
+
+// failureLine renders err with httpx.Error and returns the one line it logged.
+func failureLine(t *testing.T, err error) map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req = req.WithContext(log.WithContext(req.Context(), logger))
+	httpx.Error(httptest.NewRecorder(), req, err)
+	var line map[string]any
+	if uerr := json.Unmarshal(buf.Bytes(), &line); uerr != nil {
+		t.Fatalf("log %q: %v", buf.String(), uerr)
+	}
+	return line
+}
+
+func TestErrorLogsTheSameErrorWhateverTheLanguageOfTheMessage(t *testing.T) {
+	cause := stderrors.New("dial tcp 10.0.0.5:5432: connection refused")
+	tests := []struct {
+		name  string
+		build func(msg string) error
+		want  string
+	}{
+		{"wrapped cause", func(msg string) error {
+			return errors.Wrap(cause, errors.CodeUnavailable, msg)
+		}, cause.Error()},
+		{"no cause", func(msg string) error {
+			return errors.New(errors.CodeUnavailable, msg)
+		}, "unavailable"},
+		{"context around the coded error", func(msg string) error {
+			return fmt.Errorf("load order: %w", errors.Wrap(cause, errors.CodeInternal, msg))
+		}, "load order: " + cause.Error()},
+		{"context equal to the message", func(string) error {
+			return fmt.Errorf("load: %w", errors.New(errors.CodeInternal, "load"))
+		}, "load: internal"},
+		{"coded error inside a coded error", func(msg string) error {
+			return errors.Wrap(fmt.Errorf("load order: %w", errors.Wrap(cause, errors.CodeInternal, msg)), errors.CodeUnavailable, msg)
+		}, "load order: " + cause.Error()},
+		{"joined errors", func(msg string) error {
+			return stderrors.Join(errors.New(errors.CodeInternal, msg), cause, errors.New(errors.CodeUnavailable, msg))
+		}, "internal\n" + cause.Error() + "\nunavailable"},
+		{"empty message", func(string) error {
+			return fmt.Errorf("load order: %w", errors.New(errors.CodeInternal, ""))
+		}, "load order: internal"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, msg := range []string{"the service is unavailable", "o serviço está indisponível"} {
+				if got := failureLine(t, tt.build(msg))["error"]; got != tt.want {
+					t.Errorf("message %q: error = %q, want %q", msg, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestErrorLogsTheFullTextBesideTheStableOne(t *testing.T) {
+	inner := errors.Internal("ledger is closed")
+	err := errors.Wrap(inner, errors.CodeUnavailable, "try again later")
+	line := failureLine(t, err)
+	if line["error"] != "internal" || line["code"] != "unavailable" {
+		t.Fatalf("line = %v", line)
+	}
+	if line["error_message"] != "try again later: ledger is closed" {
+		t.Fatalf("every message must stay in the log: %v", line)
+	}
+
+	line = failureLine(t, stderrors.New("disk full"))
+	if _, ok := line["error_message"]; ok || line["error"] != "disk full" {
+		t.Fatalf("an error with no public message has nothing to add: %v", line)
 	}
 }
 
