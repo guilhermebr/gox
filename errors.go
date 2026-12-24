@@ -117,7 +117,10 @@ func Unauthenticated(format string, args ...any) *errors.Error {
 type ErrorMapper = errors.Mapper
 
 // WithErrorMapper registers a mapper applied by gox.Error before rendering,
-// so a service keeps its domain sentinels and maps them once.
+// so a service keeps its domain sentinels and maps them once. The request
+// timeout applies it too: map context.DeadlineExceeded to change the message
+// or add details to its 504. A mapper does not see the request, so to answer
+// in the client's language use WithErrorRenderer, which does and runs after.
 func WithErrorMapper(m ErrorMapper) Option {
 	return func(b *Builder) error {
 		b.mappers = append(b.mappers, m)

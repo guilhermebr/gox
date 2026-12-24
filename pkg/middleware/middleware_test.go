@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/guilhermebr/gox/pkg/errors"
+	"github.com/guilhermebr/gox/pkg/httpx"
 	"github.com/guilhermebr/gox/pkg/log"
 	"github.com/guilhermebr/gox/pkg/middleware"
 )
@@ -215,6 +216,54 @@ func TestTimeoutRendersDeadlineExceededAndCancelsTheHandler(t *testing.T) {
 	}
 	if !<-sawCancel {
 		t.Fatal("handler context was not canceled on timeout")
+	}
+}
+
+// The service words the 504 with the mappers it already has for its own
+// errors, and the client that went away keeps its 499.
+func TestTimeoutAppliesTheErrorMappersToTheDeadline(t *testing.T) {
+	reason := func(err error) error {
+		if stderrors.Is(err, context.DeadlineExceeded) || stderrors.Is(err, context.Canceled) {
+			return errors.Wrap(err, errors.CodeDeadlineExceeded, "took too long").WithDetail("reason", "request_timeout")
+		}
+		return err
+	}
+	unrelated := func(err error) error { return err }
+	cases := []struct {
+		name        string
+		mappers     []errors.Mapper
+		gone        bool
+		wantStatus  int
+		wantCode    string
+		wantMessage string
+		wantReason  any
+	}{
+		{name: "no mappers", wantStatus: http.StatusGatewayTimeout, wantCode: "deadline_exceeded", wantMessage: "deadline exceeded"},
+		{name: "a mapper that does not recognize it", mappers: []errors.Mapper{unrelated}, wantStatus: http.StatusGatewayTimeout, wantCode: "deadline_exceeded", wantMessage: "deadline exceeded"},
+		{name: "a mapper that does", mappers: []errors.Mapper{unrelated, reason}, wantStatus: http.StatusGatewayTimeout, wantCode: "deadline_exceeded", wantMessage: "took too long", wantReason: "request_timeout"},
+		{name: "the client went away", mappers: []errors.Mapper{reason}, gone: true, wantStatus: errors.StatusClientClosedRequest, wantCode: "canceled", wantMessage: "request canceled"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			release := make(chan struct{})
+			defer close(release)
+			// The handler outlives the deadline, so Timeout answers.
+			h := middleware.Timeout(20 * time.Millisecond)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				<-release
+			}))
+			ctx, cancel := context.WithCancel(log.WithRequestID(httpx.WithMappers(t.Context(), tc.mappers...), "req-1"))
+			defer cancel()
+			if tc.gone {
+				cancel()
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/slow", nil).WithContext(ctx))
+
+			env := envelope(t, rec)
+			if rec.Code != tc.wantStatus || env.Code != tc.wantCode || env.Message != tc.wantMessage || env.Details["reason"] != tc.wantReason || env.RequestID != "req-1" {
+				t.Fatalf("answer = %d %+v, want %d %s %q reason %v", rec.Code, env, tc.wantStatus, tc.wantCode, tc.wantMessage, tc.wantReason)
+			}
+		})
 	}
 }
 

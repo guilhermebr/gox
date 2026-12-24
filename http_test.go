@@ -194,6 +194,43 @@ func TestHTTPRequestTimeoutFromConfig(t *testing.T) {
 	}
 }
 
+// The two hooks an app has compose at the deadline: the mapper adds the
+// machine-readable reason, and the renderer, which sees the request, picks
+// the language.
+func TestHTTPRequestTimeoutAnswerIsTheApps(t *testing.T) {
+	t.Setenv("BILLING_HTTP_REQUEST_TIMEOUT", "30ms")
+	mapper := func(err error) error {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return gox.WrapError(err, gox.CodeDeadlineExceeded, "the request took too long").WithDetail("reason", "request_timeout")
+		}
+		return err
+	}
+	translate := func(w http.ResponseWriter, r *http.Request, status int, env gox.Envelope) bool {
+		if r.Header.Get("Accept-Language") != "pt-BR" || env.Details["reason"] != "request_timeout" {
+			return false
+		}
+		env.Message = "a requisição demorou demais"
+		return gox.JSON(w, status, env) == nil
+	}
+	release := make(chan struct{})
+	base, stop := runHTTP(t, func(a *gox.App) {
+		a.HandleFunc("GET /slow", func(http.ResponseWriter, *http.Request) { <-release })
+	}, nil, gox.WithErrorMapper(mapper), gox.WithErrorRenderer(translate))
+	defer stop()
+	defer close(release)
+
+	for lang, want := range map[string]string{"en": "the request took too long", "pt-BR": "a requisição demorou demais"} {
+		resp, body := do(t, http.MethodGet, base+"/slow", nil, "Accept-Language", lang)
+		var env gox.Envelope
+		if err := json.Unmarshal(body, &env); err != nil {
+			t.Fatalf("%s: body %q: %v", lang, body, err)
+		}
+		if resp.StatusCode != http.StatusGatewayTimeout || env.Code != "deadline_exceeded" || env.Message != want || env.Details["reason"] != "request_timeout" {
+			t.Errorf("%s: %d %+v, want 504 with %q", lang, resp.StatusCode, env, want)
+		}
+	}
+}
+
 // A Streaming route outlives the request, read and write timeouts and
 // flushes as it writes, in an app with no SSE hub of its own (a proxy to
 // another service's stream).
