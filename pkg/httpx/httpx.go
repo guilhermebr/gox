@@ -66,15 +66,24 @@ func WriteEnvelope(w http.ResponseWriter, status int, env errors.Envelope) {
 // functions there), stamps the request id, and logs server-side failures
 // with their cause. Client errors are not logged: they are the API working
 // as designed.
+//
+// The error field of that log line leaves out the public message, which a
+// service may localize: it holds the cause, or the name of the code when
+// there is none. The full text, message included, is in error_message.
 func Error(w http.ResponseWriter, r *http.Request, err error) {
 	ctx := r.Context()
 	err = errors.Map(err, Mappers(ctx)...)
 	status, env := errors.ToEnvelope(err, log.RequestID(ctx))
 	if status >= http.StatusInternalServerError {
-		log.FromContext(ctx).ErrorContext(ctx, "request failed",
-			slog.String(log.KeyError, err.Error()),
+		attrs := []slog.Attr{
+			slog.String(log.KeyError, logText(err)),
 			slog.Int("status", status),
-			slog.String("code", env.Code))
+			slog.String("code", env.Code),
+		}
+		if _, ok := stderrors.AsType[*errors.Error](err); ok {
+			attrs = append(attrs, slog.String("error_message", err.Error()))
+		}
+		log.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "request failed", attrs...)
 	}
 	WriteError(w, r, status, env)
 }
