@@ -92,8 +92,11 @@ func main() {
 ```
 
 One binary that picks its role from the environment uses the same wiring:
-`gox.LoadConfig` reads the struct `New` will load, so the role can decide the
-option list before the app exists.
+`gox.MustLoadConfig` reads the struct `New` will load, so the role can decide
+the option list before the app exists. It answers `--help` and `--version` as
+`MustNew` does, but its `--help` lists only the variables of `app.Config`: the
+sections of feature packages, such as Postgres, are not known yet. In a test,
+use `gox.LoadConfig`, which returns the error.
 
 ```go path=cmd/shop/main.go
 package main
@@ -108,9 +111,7 @@ import (
 
 func main() {
 	var cfg app.Config
-	if err := gox.LoadConfig("billing", &cfg); err != nil {
-		os.Exit(1)
-	}
+	gox.MustLoadConfig("billing", &cfg)
 	opts := app.Base(&cfg)
 	if cfg.Role == "all" || cfg.Role == "api" {
 		opts = append(opts, gox.HTTP())

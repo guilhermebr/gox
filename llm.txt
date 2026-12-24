@@ -357,6 +357,7 @@ func InvalidArgument(format string, args ...any) *errors.Error  // InvalidArgume
 func JSON(w http.ResponseWriter, status int, v any) error  // JSON writes v as JSON with the given status.
 func LoadConfig(name string, dst any) error  // LoadConfig loads dst (which must embed BaseConfig) from the environment under the service's default prefix, without building an App.
 func MethodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string)  // MethodNotAllowed answers 405 in the error envelope and lists the methods the path does take in the Allow header: the answer the mux gives for its own routes, for a handler that routes requests itself (a generated API server, a proxy, a catch-all).
+func MustLoadConfig(name string, dst any)  // MustLoadConfig is LoadConfig for main(): --help and --version print and exit 0, any other error prints to stderr and exits 1.
 func MustValue[T any](a *App, key any, accessor, option string) T  // MustValue is what feature accessors use: it returns the stored value or panics with the standard message naming the accessor that was called and the option that was missing, for example "gox: postgres.From called but postgres.Enable() was not passed to gox.New".
 func NewError(code Code, msg string) *errors.Error  // NewError creates a coded error with a public-safe message.
 func NotFound(format string, args ...any) *errors.Error  // NotFound creates a 404 error.
