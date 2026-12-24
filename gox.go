@@ -46,20 +46,26 @@ func New(name string, opts ...Option) (*App, error) {
 func MustNew(name string, opts ...Option) *App {
 	a, err := New(name, opts...)
 	if err != nil {
-		var help *config.HelpError
-		var version *config.VersionError
-		switch {
-		case errors.As(err, &help):
-			_, _ = fmt.Fprintln(os.Stdout, help.Usage)
-			os.Exit(0)
-		case errors.As(err, &version):
-			_, _ = fmt.Fprintln(os.Stdout, version.Info)
-			os.Exit(0)
-		}
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		exit(err)
 	}
 	return a
+}
+
+// exit ends main() the way every Must function does: the text of --help or
+// --version on stdout and code 0, any other error on stderr and code 1.
+func exit(err error) {
+	var help *config.HelpError
+	var version *config.VersionError
+	switch {
+	case errors.As(err, &help):
+		_, _ = fmt.Fprintln(os.Stdout, help.Usage)
+		os.Exit(0)
+	case errors.As(err, &version):
+		_, _ = fmt.Fprintln(os.Stdout, version.Info)
+		os.Exit(0)
+	}
+	_, _ = fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
 }
 
 // LoadConfig loads dst (which must embed BaseConfig) from the environment
@@ -67,13 +73,36 @@ func MustNew(name string, opts ...Option) *App {
 // a value in the config decides which options to pass to New, such as a
 // ROLE that selects components. New loads the same struct again; that is
 // cheap and keeps one source of truth.
+//
+// --help and --version come back as errors, which suits a test; main() wants
+// MustLoadConfig, which prints them.
 func LoadConfig(name string, dst any) error {
-	if _, ok := config.BaseOf(dst); !ok {
+	base, ok := config.BaseOf(dst)
+	if !ok {
 		return fmt.Errorf("gox: LoadConfig: %T must embed gox.BaseConfig", dst)
 	}
-	base, _ := config.BaseOf(dst)
 	base.ServiceName = name
-	return config.Load(newBuilder(name).prefixOrDefault(), dst)
+	err := config.Load(newBuilder(name).prefixOrDefault(), dst)
+	var help *config.HelpError
+	if errors.As(err, &help) {
+		return &config.HelpError{Usage: help.Usage + "\n\n" + loadConfigHelpNote}
+	}
+	return err
+}
+
+// loadConfigHelpNote closes the usage of LoadConfig, which runs before the
+// options are known and so cannot list the sections they declare.
+const loadConfigHelpNote = "Variables of the feature packages this service enables, such as postgres.Enable(), are not listed here."
+
+// MustLoadConfig is LoadConfig for main(): --help and --version print and
+// exit 0, any other error prints to stderr and exits 1. It exits before New
+// runs, so --help lists the variables of dst and not the sections that
+// feature packages add, and says so. WithVersion has not been applied either:
+// set Version on dst first for --version to print it.
+func MustLoadConfig(name string, dst any) {
+	if err := LoadConfig(name, dst); err != nil {
+		exit(err)
+	}
 }
 
 // ---- Feature options provided by the root ----

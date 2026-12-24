@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -579,5 +580,94 @@ func TestLoadConfigLoadsAUserStructWithoutBuildingAnApp(t *testing.T) {
 	var plain struct{ Role string }
 	if err := gox.LoadConfig("billing", &plain); err == nil {
 		t.Fatal("a struct without BaseConfig must be rejected")
+	}
+}
+
+type roleConfig struct {
+	gox.BaseConfig
+	Role string `conf:"default:all,help:which components this process runs"`
+}
+
+func TestLoadConfigHelpSaysFeatureVariablesAreNotListed(t *testing.T) {
+	setArgs(t, "--help")
+	var help *config.HelpError
+	if err := gox.LoadConfig("billing", &roleConfig{}); !errors.As(err, &help) {
+		t.Fatalf("err = %v, want *config.HelpError", err)
+	}
+	if !strings.Contains(help.Usage, "BILLING_ROLE") || !strings.Contains(help.Usage, "not listed here") {
+		t.Fatalf("usage must list the struct and say what it leaves out:\n%s", help.Usage)
+	}
+}
+
+// TestMustHelperProcess is the main() that TestMustFunctionsExit runs in a
+// child process, because the functions under test call os.Exit.
+func TestMustHelperProcess(t *testing.T) {
+	fn := os.Getenv("GOX_TEST_MUST")
+	if fn == "" {
+		t.Skip("runs only as a child of TestMustFunctionsExit")
+	}
+	setArgs(t, strings.Fields(os.Getenv("GOX_TEST_ARGS"))...)
+	switch fn {
+	case "MustNew":
+		gox.MustNew("billing", base(gox.WithVersion("1.2.3"), gox.WithConfig(&roleConfig{}), fakeEnable(&events{}))...)
+	case "MustLoadConfig":
+		var cfg roleConfig
+		cfg.Version = "1.2.3"
+		gox.MustLoadConfig("billing", &cfg)
+		_, _ = os.Stdout.WriteString("loaded role=" + cfg.Role)
+	case "MustLoadConfig without BaseConfig":
+		gox.MustLoadConfig("billing", &struct{ Role string }{})
+	}
+	os.Exit(0)
+}
+
+func TestMustFunctionsExit(t *testing.T) {
+	tests := []struct {
+		name   string
+		fn     string
+		args   string
+		env    string
+		code   int
+		stdout []string
+		stderr string
+	}{
+		{name: "MustNew help", fn: "MustNew", args: "--help", stdout: []string{"BILLING_ROLE", "BILLING_FAKE_URL"}},
+		{name: "MustNew version", fn: "MustNew", args: "--version", stdout: []string{"billing 1.2.3"}},
+		{name: "MustNew invalid", fn: "MustNew", env: "BILLING_LOG_LEVEL=loud", code: 1, stderr: "LOG_LEVEL"},
+		{name: "MustLoadConfig help", fn: "MustLoadConfig", args: "--help", stdout: []string{"BILLING_ROLE", "BILLING_HTTP_ADDR", "not listed here"}},
+		{name: "MustLoadConfig version", fn: "MustLoadConfig", args: "--version", stdout: []string{"billing 1.2.3"}},
+		{name: "MustLoadConfig invalid", fn: "MustLoadConfig", env: "BILLING_LOG_LEVEL=loud", code: 1, stderr: "LOG_LEVEL"},
+		{name: "MustLoadConfig without BaseConfig", fn: "MustLoadConfig without BaseConfig", code: 1, stderr: "must embed gox.BaseConfig"},
+		{name: "MustLoadConfig loads", fn: "MustLoadConfig", env: "BILLING_ROLE=worker", stdout: []string{"loaded role=worker"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMustHelperProcess$")
+			cmd.Env = append(os.Environ(), "GOX_TEST_MUST="+tt.fn, "GOX_TEST_ARGS="+tt.args)
+			if tt.env != "" {
+				cmd.Env = append(cmd.Env, tt.env)
+			}
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			var exit *exec.ExitError
+			if err != nil && !errors.As(err, &exit) {
+				t.Fatal(err)
+			}
+			if code := cmd.ProcessState.ExitCode(); code != tt.code {
+				t.Errorf("exit code = %d, want %d", code, tt.code)
+			}
+			for _, want := range tt.stdout {
+				if !strings.Contains(stdout.String(), want) {
+					t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
+				}
+			}
+			if tt.stderr == "" && stderr.Len() > 0 {
+				t.Errorf("stderr = %q, want it empty", stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tt.stderr) {
+				t.Errorf("stderr lacks %q:\n%s", tt.stderr, stderr.String())
+			}
+		})
 	}
 }
