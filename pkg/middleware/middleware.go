@@ -14,7 +14,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	stderrors "errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -178,6 +180,12 @@ func SecurityHeaders() Middleware {
 // is buffered until the handler returns, so requests RouteCapture resolved to
 // a Streaming route (SSE, long polls, stream proxies) pass through untouched,
 // with no deadline.
+//
+// Informational responses are not buffered: a 1xx sent before the deadline,
+// such as 103 Early Hints, reaches the client at once and never stands for
+// the final status. The exception is 101 Switching Protocols, which a
+// buffered response cannot carry out: it is answered with a 500 and logged,
+// so register a route that upgrades its connection with Streaming.
 func Timeout(d time.Duration) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +200,7 @@ func Timeout(d time.Duration) Middleware {
 			// free to write to the request it was given.
 			inner := r.WithContext(ctx)
 
-			tw := &timeoutWriter{h: make(http.Header)}
+			tw := &timeoutWriter{w: w, h: make(http.Header)}
 			done := make(chan struct{})
 			var panicked any
 			go func() {
@@ -210,6 +218,10 @@ func Timeout(d time.Duration) Middleware {
 				}
 				tw.mu.Lock()
 				defer tw.mu.Unlock()
+				if tw.status == http.StatusSwitchingProtocols {
+					httpx.Error(w, r, errors.Wrap(errSwitchingProtocols, errors.CodeInternal, "internal error"))
+					return
+				}
 				dst := w.Header()
 				for k, v := range tw.h {
 					dst[k] = v
@@ -232,10 +244,17 @@ func Timeout(d time.Duration) Middleware {
 	}
 }
 
+// errSwitchingProtocols is logged when a handler behind Timeout answers 101.
+var errSwitchingProtocols = stderrors.New("middleware: a handler behind Timeout answered 101 Switching Protocols, " +
+	"which a buffered response cannot do: register the route with middleware.Streaming")
+
 // timeoutWriter buffers a response so nothing reaches the client after the
 // deadline; modeled on net/http's TimeoutHandler.
 type timeoutWriter struct {
-	mu       sync.Mutex
+	mu sync.Mutex
+	// w is the client's writer. A handler may reach it, to forward a 1xx,
+	// only while holding mu with timedOut false and no final status.
+	w        http.ResponseWriter
 	h        http.Header
 	body     []byte
 	status   int
@@ -263,7 +282,24 @@ func (tw *timeoutWriter) WriteHeader(code int) {
 	if tw.timedOut || tw.status != 0 {
 		return
 	}
+	if code >= 100 && code <= 199 && code != http.StatusSwitchingProtocols {
+		tw.forwardInformational(code)
+		return
+	}
 	tw.status = code
+}
+
+// forwardInformational sends a 1xx with the headers the handler has set so
+// far, then puts the client's header back: what the handler removes before
+// its final response, or the answer to the deadline, must not carry them.
+// The caller holds mu.
+func (tw *timeoutWriter) forwardInformational(code int) {
+	dst := tw.w.Header()
+	before := maps.Clone(dst)
+	maps.Copy(dst, tw.h)
+	tw.w.WriteHeader(code)
+	clear(dst)
+	maps.Copy(dst, before)
 }
 
 // recorder captures status and size while delegating everything else.

@@ -38,6 +38,12 @@ better than any router.
   Routes registered with `middleware.Streaming` pass through it untouched:
   `RouteCapture` resolves the route's handler in the same lookup and flags
   them (see ADR 0016).
+- A 1xx is forwarded, not buffered: 103 Early Hints is only useful before
+  the final response, and a handler or reverse proxy behaves as it would on
+  a bare net/http server. It is written under the same lock that marks the
+  deadline as answered, so it never reaches the client's writer after the
+  504. 101 Switching Protocols cannot work through a buffer: it becomes a
+  500, and the log says to register the route with `middleware.Streaming`.
 
 ## Dependencies added
 
