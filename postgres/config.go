@@ -30,8 +30,8 @@ func (c *Config) Validate() error {
 	if !identifier.MatchString(c.MigrationsTable) {
 		errs = append(errs, fmt.Errorf("POSTGRES_MIGRATIONS_TABLE must be a plain identifier (letters, digits, underscore), got %q", c.MigrationsTable))
 	}
-	if u, err := url.Parse(c.URL); err != nil || u.Scheme == "" || u.Host == "" {
-		errs = append(errs, fmt.Errorf("POSTGRES_URL must be a postgres:// URL, got %q", mask(c.URL)))
+	if u, err := url.Parse(c.URL); err != nil || !isURL(c.URL) || u.Host == "" {
+		errs = append(errs, errors.New("POSTGRES_URL must be a URL like postgres://user:pass@host:5432/db?sslmode=require; percent-encode reserved characters in the password (value omitted: it can hold the password)"))
 	}
 	if c.MaxConns <= 0 {
 		errs = append(errs, fmt.Errorf("POSTGRES_MAX_CONNS must be > 0, got %d", c.MaxConns))
@@ -43,16 +43,4 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("POSTGRES_MAX_CONN_LIFETIME must be > 0, got %v", c.MaxConnLifetime))
 	}
 	return errors.Join(errs...)
-}
-
-// mask hides the password of a URL in error messages.
-func mask(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
-		return raw
-	}
-	if _, has := u.User.Password(); has {
-		u.User = url.UserPassword(u.User.Username(), "xxxxx")
-	}
-	return u.String()
 }

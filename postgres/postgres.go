@@ -73,7 +73,7 @@ func From(a *gox.App) *pgxpool.Pool {
 func newPool(cfg *Config, a *gox.App) (*pgxpool.Pool, error) {
 	pc, err := pgxpool.ParseConfig(cfg.URL)
 	if err != nil {
-		return nil, fmt.Errorf("postgres: parse POSTGRES_URL: %w", err)
+		return nil, fmt.Errorf("postgres: %w", parseError("POSTGRES_URL", cfg.URL, err))
 	}
 	pc.MaxConns = cfg.MaxConns
 	pc.MinConns = cfg.MinConns
@@ -119,7 +119,7 @@ func (c *component) Start(ctx context.Context) error {
 	pingCtx, cancel := context.WithTimeout(ctx, c.cfg.ConnectTimeout)
 	defer cancel()
 	if err := c.pool.Ping(pingCtx); err != nil {
-		return fmt.Errorf("postgres: ping %s: %w", mask(c.cfg.URL), err)
+		return fmt.Errorf("postgres: ping: %w", connectError("POSTGRES_URL", c.pool.Config().ConnConfig, err))
 	}
 	c.log.Info("postgres connected", slog.String("database", c.pool.Config().ConnConfig.Database))
 	if c.migrations != nil {
