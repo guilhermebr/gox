@@ -32,6 +32,7 @@ type feature struct {
 
 	mu         sync.Mutex
 	registered int
+	schedules  int
 }
 
 func (f *feature) add(fn func(*river.Workers)) {
@@ -45,6 +46,18 @@ func (f *feature) hasWorkers() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.registered > 0
+}
+
+func (f *feature) addSchedule() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.schedules++
+}
+
+func (f *feature) scheduleCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.schedules
 }
 
 // Enable declares the job queue on the pool that pool returns; pass
@@ -106,11 +119,21 @@ func Register[T river.JobArgs](a *gox.App, w river.Worker[T]) {
 // Schedule enqueues args on a schedule: a cron expression ("0 3 * * *",
 // optionally prefixed with a zone, "CRON_TZ=America/New_York 0 0 * * *") or
 // an interval ("@every 5m"). Only one process of a fleet enqueues each run.
+//
+// Only a process that works jobs enqueues them on a schedule. With
+// JOBS_WORK=false the expression is still checked, so an API and its worker
+// share the same calls, but the schedule does not run there: some other
+// process has to work jobs.
 func Schedule(a *gox.App, spec string, args river.JobArgs) error {
 	f := gox.MustValue[*feature](a, featureKey{}, "jobs.Schedule", "jobs.Enable()")
 	schedule, err := cron.ParseStandard(spec)
 	if err != nil {
 		return fmt.Errorf("jobs: schedule %q: %w", spec, err)
+	}
+	f.addSchedule()
+	// River panics when a client that cannot work jobs is given a periodic one.
+	if !f.cfg.Work {
+		return nil
 	}
 	f.client.PeriodicJobs().Add(river.NewPeriodicJob(schedule, func() (river.JobArgs, *river.InsertOpts) { return args, nil }, nil))
 	return nil
@@ -137,10 +160,14 @@ func (c *component) Start(ctx context.Context) error {
 	// A service with no worker registered yet (jobs enabled before the first
 	// one is written, or a process that only inserts) still boots and
 	// enqueues; River refuses to start a worker loop with an empty bundle.
-	if !c.f.cfg.Work || !c.f.hasWorkers() {
-		if c.f.cfg.Work {
-			c.f.log.WarnContext(ctx, "no job workers registered: this process only inserts jobs")
-		}
+	// Neither runs its schedules, which the log says.
+	notRun := slog.Int("schedules_not_run", c.f.scheduleCount())
+	if !c.f.cfg.Work {
+		c.f.log.InfoContext(ctx, "JOBS_WORK=false: this process only inserts jobs", notRun)
+		return nil
+	}
+	if !c.f.hasWorkers() {
+		c.f.log.WarnContext(ctx, "no job workers registered: this process only inserts jobs", notRun)
 		return nil
 	}
 	// Jobs outlive the start-up context; Stop ends them.
