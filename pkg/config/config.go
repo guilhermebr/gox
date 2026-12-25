@@ -351,7 +351,7 @@ func Describe(prefix string, dst any, sections []Section) (string, error) {
 
 // describeOne converts conf's "--flag-name=value" lines to env-var form.
 func describeOne(sb *strings.Builder, prefix string, v any) error {
-	s, err := conf.String(v)
+	s, err := conf.String(maskedCopy(v))
 	if err != nil {
 		return fmt.Errorf("config: describe: %w", err)
 	}
