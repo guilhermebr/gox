@@ -42,7 +42,7 @@ func New(ctx context.Context, prefix string) (*pgxpool.Pool, error) {
 	}
 	pc, err := pgxpool.ParseConfig(u.String())
 	if err != nil {
-		return nil, fmt.Errorf("postgres: parse config: %w", err)
+		return nil, fmt.Errorf("postgres: %w", parseError("DATABASE_HOST, DATABASE_PORT and DATABASE_SSLMODE", u.String(), err))
 	}
 	pc.MinConns = lc.PoolMinSize
 	pc.MaxConns = lc.PoolMaxSize

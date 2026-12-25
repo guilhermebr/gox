@@ -41,13 +41,13 @@ func Migrate(ctx context.Context, url string, fsys fs.FS, opts ...MigrateOption)
 
 	cc, err := pgx.ParseConfig(url)
 	if err != nil {
-		return fmt.Errorf("postgres: migrate: parse url: %w", err)
+		return fmt.Errorf("postgres: migrate: %w", parseError("the database URL", url, err))
 	}
 	db := sql.OpenDB(stdlib.GetConnector(*cc))
 	db.SetMaxOpenConns(1)
 	defer func() { _ = db.Close() }()
 	if err := db.PingContext(ctx); err != nil {
-		return fmt.Errorf("postgres: migrate: connect: %w", err)
+		return fmt.Errorf("postgres: migrate: %w", connectError("the database URL", cc, err))
 	}
 	driver, err := pgxmigrate.WithInstance(db, &pgxmigrate.Config{MigrationsTable: o.table})
 	if err != nil {
