@@ -44,7 +44,7 @@ type HTTPConfig struct {
 	Addr              string        `conf:"help:listen address; PORT is honored when unset"`
 	ReadHeaderTimeout time.Duration `conf:"default:10s"`
 	ReadTimeout       time.Duration `conf:"default:30s"`
-	WriteTimeout      time.Duration `conf:"default:30s"`
+	WriteTimeout      time.Duration `conf:"default:30s,help:deadline for the handler and the response together; extended by up to 5s when a response is ready with less than that left"`
 	IdleTimeout       time.Duration `conf:"default:120s"`
 	RequestTimeout    time.Duration `conf:"default:30s,help:per-request deadline enforced by the middleware chain"`
 	MaxBodyBytes      int64         `conf:"default:1048576,help:request body limit in bytes"`

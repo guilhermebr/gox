@@ -188,6 +188,12 @@ func SecurityHeaders() Middleware {
 // the final status. The exception is 101 Switching Protocols, which a
 // buffered response cannot carry out: it is answered with a 500 and logged,
 // so register a route that upgrades its connection with Streaming.
+//
+// The server's write deadline covers the handler's time too, so it can pass
+// before there is a response to write, and the client would read EOF. When
+// less than 5s of it is left (or less than http.Server.WriteTimeout, when
+// that is shorter), Timeout extends it by that much before it writes. It
+// never shortens a deadline, nor sets one on a server that has none.
 func Timeout(d time.Duration) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -195,6 +201,7 @@ func Timeout(d time.Duration) Middleware {
 				next.ServeHTTP(w, r)
 				return
 			}
+			reserveWrite := writeReserver(w, r)
 			ctx, cancel := context.WithTimeout(r.Context(), d)
 			defer cancel()
 			// The handler gets its own copy of the request. It may still be
@@ -202,7 +209,7 @@ func Timeout(d time.Duration) Middleware {
 			// free to write to the request it was given.
 			inner := r.WithContext(ctx)
 
-			tw := &timeoutWriter{w: w, h: make(http.Header)}
+			tw := &timeoutWriter{w: w, h: make(http.Header), reserveWrite: reserveWrite}
 			done := make(chan struct{})
 			var panicked any
 			go func() {
@@ -215,6 +222,7 @@ func Timeout(d time.Duration) Middleware {
 
 			select {
 			case <-done:
+				reserveWrite() // before the panic too: Recovery answers it
 				if panicked != nil {
 					panic(panicked)
 				}
@@ -237,6 +245,7 @@ func Timeout(d time.Duration) Middleware {
 				tw.mu.Lock()
 				tw.timedOut = true
 				tw.mu.Unlock()
+				reserveWrite()
 				// ctx.Err is Canceled when the client went away before the
 				// deadline, and DeadlineExceeded otherwise.
 				err := ctx.Err()
@@ -247,6 +256,29 @@ func Timeout(d time.Duration) Middleware {
 				httpx.WriteError(w, r, status, env)
 			}
 		})
+	}
+}
+
+// writeReserve is the time Timeout leaves for writing a response.
+const writeReserve = 5 * time.Second
+
+// writeReserver returns a function that extends the write deadline the
+// server set for r when less than writeReserve of it is left. The server's
+// own timeout caps the reserve, so a service that chose a short one to drop
+// slow readers never gives a response longer than that. A writer that cannot
+// set deadlines leaves the server's in force.
+func writeReserver(w http.ResponseWriter, r *http.Request) func() {
+	srv, ok := r.Context().Value(http.ServerContextKey).(*http.Server)
+	if !ok || srv.WriteTimeout <= 0 {
+		return func() {}
+	}
+	// The server's deadline started just before the chain did.
+	deadline := time.Now().Add(srv.WriteTimeout)
+	reserve := min(writeReserve, srv.WriteTimeout)
+	return func() {
+		if time.Until(deadline) < reserve {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(reserve))
+		}
 	}
 }
 
@@ -265,6 +297,8 @@ type timeoutWriter struct {
 	body     []byte
 	status   int
 	timedOut bool
+	// reserveWrite leaves time to write to w; called before each write.
+	reserveWrite func()
 }
 
 func (tw *timeoutWriter) Header() http.Header { return tw.h }
@@ -303,6 +337,7 @@ func (tw *timeoutWriter) forwardInformational(code int) {
 	dst := tw.w.Header()
 	before := maps.Clone(dst)
 	maps.Copy(dst, tw.h)
+	tw.reserveWrite()
 	tw.w.WriteHeader(code)
 	clear(dst)
 	maps.Copy(dst, before)
