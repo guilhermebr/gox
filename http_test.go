@@ -194,6 +194,39 @@ func TestHTTPRequestTimeoutFromConfig(t *testing.T) {
 	}
 }
 
+// The server's write deadline starts before the request timeout does, so with
+// the two equal, as they are by default, it has already passed when the 504 is
+// written. What counts is what the client reads: the log and the byte count
+// say 504 either way.
+func TestHTTPRequestTimeoutReachesTheClientWhateverTheWriteTimeout(t *testing.T) {
+	for name, write := range map[string]string{
+		"equal to the request timeout": "200ms",
+		"shorter":                      "50ms",
+		"longer":                       "10s",
+		"none":                         "0s",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("BILLING_HTTP_REQUEST_TIMEOUT", "200ms")
+			t.Setenv("BILLING_HTTP_WRITE_TIMEOUT", write)
+			release := make(chan struct{})
+			base, stop := runHTTP(t, func(a *gox.App) {
+				a.HandleFunc("GET /slow", func(http.ResponseWriter, *http.Request) { <-release })
+			}, nil)
+			defer stop()
+			defer close(release)
+
+			resp, body := do(t, http.MethodGet, base+"/slow", nil, "X-Request-ID", "req-42")
+			var env gox.Envelope
+			if err := json.Unmarshal(body, &env); err != nil {
+				t.Fatalf("body %q: %v", body, err)
+			}
+			if resp.StatusCode != http.StatusGatewayTimeout || env.Code != "deadline_exceeded" || env.RequestID != "req-42" {
+				t.Errorf("slow = %d %+v, want the 504 envelope of req-42", resp.StatusCode, env)
+			}
+		})
+	}
+}
+
 // The two hooks an app has compose at the deadline: the mapper adds the
 // machine-readable reason, and the renderer, which sees the request, picks
 // the language.

@@ -382,7 +382,7 @@ func WrapError(cause error, code Code, msg string) *errors.Error  // WrapError k
 <PREFIX>_HTTP_ADDR (string): listen address; PORT is honored when unset
 <PREFIX>_HTTP_READ_HEADER_TIMEOUT (duration, default 10s)
 <PREFIX>_HTTP_READ_TIMEOUT (duration, default 30s)
-<PREFIX>_HTTP_WRITE_TIMEOUT (duration, default 30s)
+<PREFIX>_HTTP_WRITE_TIMEOUT (duration, default 30s): deadline for the handler and the response together; extended by up to 5s when a response is ready with less than that left
 <PREFIX>_HTTP_IDLE_TIMEOUT (duration, default 120s)
 <PREFIX>_HTTP_REQUEST_TIMEOUT (duration, default 30s): per-request deadline enforced by the middleware chain
 <PREFIX>_HTTP_MAX_BODY_BYTES (int64, default 1048576): request body limit in bytes

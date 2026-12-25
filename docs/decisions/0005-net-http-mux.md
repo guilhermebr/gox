@@ -38,6 +38,14 @@ better than any router.
   Routes registered with `middleware.Streaming` pass through it untouched:
   `RouteCapture` resolves the route's handler in the same lookup and flags
   them (see ADR 0016).
+- `HTTP_WRITE_TIMEOUT` starts before `HTTP_REQUEST_TIMEOUT` and both default
+  to 30s, so the connection's write deadline had always passed when the 504
+  was written: the client read EOF while the log said 504. `Timeout` extends
+  that deadline before it writes when less than 5s of it is left, or less
+  than `HTTP_WRITE_TIMEOUT` when that is shorter. A larger default would have
+  fixed only services that set neither variable, and rejecting a write
+  timeout below the request timeout would stop services that boot today. A
+  longer or disabled write timeout is left alone.
 - A 1xx is forwarded, not buffered: 103 Early Hints is only useful before
   the final response, and a handler or reverse proxy behaves as it would on
   a bare net/http server. It is written under the same lock that marks the
