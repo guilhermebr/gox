@@ -49,7 +49,8 @@ func (purger) Work(context.Context, *river.Job[PurgeExports]) error { return nil
 
 func main() {
 	// SHOP_POSTGRES_URL. River's tables are created at boot (SHOP_JOBS_MIGRATE).
-	// An API next to a separate worker process sets SHOP_JOBS_WORK=false.
+	// An API next to a separate worker process sets SHOP_JOBS_WORK=false: it
+	// inserts jobs, and leaves working and scheduling them to the worker.
 	a := gox.MustNew("shop", gox.HTTP(), postgres.Enable(), jobs.Enable(postgres.From))
 
 	jobs.Register(a, &receipts{a: a})
@@ -84,6 +85,12 @@ func main() {
 Every process registers the same workers, whether it works jobs or only
 inserts them: a kind nobody registered cannot be enqueued. A process with no
 worker at all still boots, and says so in its log.
+
+The API and the worker can be the same binary. `jobs.Schedule` checks the
+cron expression in both, but only a process that works jobs enqueues the
+runs. With `SHOP_JOBS_WORK=false` everywhere, nothing is scheduled: keep at
+least one process working jobs. An insert-only process logs how many
+schedules it leaves out as `schedules_not_run`.
 
 `jobs.From(a)` is the River client; everything River offers (unique jobs,
 priorities, per-job timeouts, the River UI) works as documented upstream.

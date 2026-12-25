@@ -30,7 +30,10 @@ run Postgres and nothing else.
   `@every` intervals, parsed at registration so a typo fails the boot.
   River's leader election makes a schedule fire once per fleet.
 - `JOBS_WORK=false` makes a process insert-only, which is how an API and a
-  separate worker share one codebase.
+  separate worker share one codebase. `Schedule` still parses the
+  expression there, so a typo fails both, but does not register it with
+  River, which only lets a client that works jobs enqueue on a schedule.
+  The process logs how many schedules it is not running.
 
 ## Consequences
 

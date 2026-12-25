@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -183,6 +184,45 @@ func TestAnInsertOnlyProcessDoesNotWork(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if len(g.seen()) != 0 {
 		t.Fatal("JOBS_WORK=false must only insert")
+	}
+}
+
+// An API and its worker run the same main: both register the workers and the
+// schedule, and only JOBS_WORK tells them apart.
+func TestAnInsertOnlyAPINextToAWorker(t *testing.T) {
+	p := pool(t)
+	register := func(g *greeter) func(*gox.App) {
+		return func(a *gox.App) {
+			jobs.Register(a, g)
+			if err := jobs.Schedule(a, "@every 1s", greet{Name: "tick"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ctx := context.Background()
+
+	inAPI, inWorker := &greeter{}, &greeter{}
+	t.Setenv("SHOP_JOBS_WORK", "false")
+	api := run(t, p, register(inAPI))
+	if _, err := jobs.From(api).Insert(ctx, greet{Name: "from the api"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2500 * time.Millisecond) // two ticks, had the API scheduled them
+	var queued int
+	if err := p.QueryRow(ctx, "SELECT count(*) FROM river_job").Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 1 {
+		t.Fatalf("river_job holds %d jobs, want only the inserted one", queued)
+	}
+
+	t.Setenv("SHOP_JOBS_WORK", "true")
+	run(t, p, register(inWorker))
+	eventually(t, "the API's job and a scheduled one", func() bool {
+		return slices.Contains(inWorker.seen(), "from the api") && slices.Contains(inWorker.seen(), "tick")
+	})
+	if got := inAPI.seen(); len(got) != 0 {
+		t.Fatalf("the insert-only process worked %v", got)
 	}
 }
 
