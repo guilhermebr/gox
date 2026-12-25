@@ -3,6 +3,7 @@ package config_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,69 @@ func TestDescribeMasksSecrets(t *testing.T) {
 	}
 	if !strings.Contains(out, "BILLING_POSTGRES_URL") || !strings.Contains(out, "BILLING_HTTP_ADDR") {
 		t.Fatalf("Describe is missing variables:\n%s", out)
+	}
+}
+
+func TestDescribeMasksEveryFormOfPassword(t *testing.T) {
+	const marker = "SYNTHETIC"
+	tests := []struct{ name, url, want string }{
+		{"plain", "postgres://u:" + marker + "@db:5432/x", "postgres://xxxxxx:xxxxxx@db:5432/x"},
+		{"exclamation mark", "postgres://u:!" + marker + "@db/x", "postgres://xxxxxx:xxxxxx@db/x"},
+		{"asterisk", "postgres://u:" + marker + "*@db/x", "postgres://xxxxxx:xxxxxx@db/x"},
+		{"needless escape", "postgres://u:%41" + marker + "@db/x", "postgres://xxxxxx:xxxxxx@db/x"},
+		{"token as the user", "https://!" + marker + "@db/x", "https://xxxxxx:xxxxxx@db/x"},
+		{"second password in the query", "postgres://u:p@db/x?sslpassword=" + marker, "postgres://xxxxxx:xxxxxx@db/x?xxxxxx"},
+		{"password in the query only", "postgres://db/x?user=u&password=" + marker, "xxxxxx"},
+		{"unencoded at", "postgres://u:p@" + marker + "@db/x", "xxxxxx"},
+		{"unencoded at and slash", "postgres://u:p@" + marker + "/y@db/x", "xxxxxx"},
+		{"not a URL", marker, "xxxxxx"},
+		{"empty", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			type nested struct {
+				URL string `conf:"mask"`
+			}
+			var section struct {
+				URL     string  `conf:"mask"`
+				Pointer *string `conf:"mask"`
+				Nested  nested
+				Shared  *nested
+				ByName  map[string]string `conf:"mask"`
+			}
+			raw := tt.url
+			section.URL, section.Pointer, section.Nested.URL = raw, &raw, raw
+			section.Shared = &nested{URL: raw}
+			section.ByName = map[string]string{"main": raw}
+
+			out, err := config.Describe("BILLING", &config.Base{}, []config.Section{{Name: "DB", Dst: &section}})
+			if err != nil {
+				t.Fatalf("Describe: %v", err)
+			}
+			if strings.Contains(out, marker) {
+				t.Errorf("Describe leaked a masked value:\n%s", out)
+			}
+			for _, name := range []string{"URL", "POINTER", "NESTED_URL", "SHARED_URL", "BY_NAME_MAIN"} {
+				if want := "BILLING_DB_" + name + "=" + tt.want; !slices.Contains(strings.Split(out, "\n"), want) {
+					t.Errorf("Describe lacks the line %q:\n%s", want, out)
+				}
+			}
+			if section.URL != tt.url || *section.Pointer != tt.url || section.Nested.URL != tt.url ||
+				section.Shared.URL != tt.url || section.ByName["main"] != tt.url {
+				t.Errorf("Describe changed the configuration: %+v", section)
+			}
+		})
+	}
+}
+
+func TestDescribeKeepsFieldsWithoutTheMaskTag(t *testing.T) {
+	section := struct{ Avatar string }{"https://cdn.example/@user?size=2"}
+	out, err := config.Describe("BILLING", &config.Base{}, []config.Section{{Name: "CDN", Dst: &section}})
+	if err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	if !strings.Contains(out, "BILLING_CDN_AVATAR=https://cdn.example/@user?size=2") {
+		t.Fatalf("Describe changed a field without the mask tag:\n%s", out)
 	}
 }
 
