@@ -1,18 +1,22 @@
 package gox_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
 
 	"github.com/guilhermebr/gox"
 	"github.com/guilhermebr/gox/pkg/config"
@@ -336,6 +340,106 @@ type failing struct{ err error }
 func (f failing) Name() string                { return "failing" }
 func (f failing) Start(context.Context) error { return f.err }
 func (f failing) Stop(context.Context) error  { return nil }
+
+// collector is an OTLP/HTTP collector that keeps the trace requests it gets.
+type collector struct {
+	mu     sync.Mutex
+	traces []byte
+}
+
+func (c *collector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	if r.URL.Path == "/v1/traces" {
+		c.mu.Lock()
+		c.traces = append(c.traces, body...)
+		c.mu.Unlock()
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// received reports whether a span with this name was exported. Names travel
+// as plain bytes in the protobuf body.
+func (c *collector) received(span string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return bytes.Contains(c.traces, []byte(span))
+}
+
+// exportTo turns export on for the apps the test builds.
+func exportTo(t *testing.T) *collector {
+	t.Helper()
+	c := &collector{}
+	srv := httptest.NewServer(c)
+	t.Cleanup(srv.Close)
+	t.Setenv("BILLING_OTEL_ENDPOINT", strings.TrimPrefix(srv.URL, "http://"))
+	t.Setenv("BILLING_OTEL_PROTOCOL", "http")
+	t.Setenv("BILLING_OTEL_INSECURE", "true")
+	return c
+}
+
+func recordSpan(name string) {
+	_, span := otel.Tracer("gox_test").Start(context.Background(), name)
+	span.End()
+}
+
+// traced records a span when it starts and another when it stops.
+type traced struct{}
+
+func (traced) Name() string                { return "traced" }
+func (traced) Start(context.Context) error { recordSpan("traced-start"); return nil }
+func (traced) Stop(context.Context) error  { recordSpan("traced-stop"); return nil }
+
+func TestFailedStartFlushesTelemetry(t *testing.T) {
+	setArgs(t)
+	c := exportTo(t)
+	boom := errors.New("boom")
+	a, err := gox.New("billing", base(gox.Component(traced{}), gox.Component(failing{err: boom}))...)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := a.RunContext(t.Context()); !errors.Is(err, boom) {
+		t.Fatalf("RunContext = %v, want the start error", err)
+	}
+	// The rollback stops what had started, and its spans count too.
+	for _, span := range []string{"traced-start", "traced-stop"} {
+		if !c.received(span) {
+			t.Errorf("span %q was not exported when RunContext returned", span)
+		}
+	}
+}
+
+// Calling Run twice is an error of the second call; the app that is already
+// running keeps its telemetry.
+func TestSecondRunLeavesTelemetryOfTheRunningAppAlone(t *testing.T) {
+	setArgs(t)
+	c := exportTo(t)
+	a, err := gox.New("billing", base()...)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.RunContext(ctx) }()
+	for deadline := time.Now().Add(5 * time.Second); !a.Health().IsReady(); {
+		if time.Now().After(deadline) {
+			t.Fatal("the app never became ready")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	if err := a.RunContext(t.Context()); err == nil || !strings.Contains(err.Error(), "Start called twice") {
+		t.Fatalf("second RunContext = %v", err)
+	}
+	recordSpan("after-second-run")
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("RunContext = %v", err)
+	}
+	if !c.received("after-second-run") {
+		t.Error("the second call stopped the telemetry of the running app")
+	}
+}
 
 func TestAddRegistersUserComponentsAfterNew(t *testing.T) {
 	setArgs(t)

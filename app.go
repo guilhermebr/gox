@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/guilhermebr/gox/pkg/config"
 	"github.com/guilhermebr/gox/pkg/errors"
@@ -25,6 +26,7 @@ type App struct {
 	manager  *lifecycle.Manager
 	mappers  []errors.Mapper
 	otel     *goxotel.Providers
+	ran      atomic.Bool // RunContext was called
 
 	mu     sync.RWMutex
 	values map[any]any
