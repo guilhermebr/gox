@@ -27,8 +27,8 @@ type Option func(*Builder) error
 // New builds an App: it applies the options, loads and validates config in
 // one pass, builds the logger, runs every component factory, and wires the
 // admin server. Nothing is started until Run. On error the returned error
-// names what to fix, and the components already built are discarded (see
-// lifecycle.Discarder).
+// names what to fix, the components already built are discarded (see
+// lifecycle.Discarder) and pending telemetry is exported.
 func New(name string, opts ...Option) (*App, error) {
 	if name == "" {
 		return nil, errors.New("gox: New: name must not be empty")
@@ -329,6 +329,12 @@ func (b *Builder) build() (*App, error) {
 		if discardErr := a.manager.Discard(context.Background()); discardErr != nil {
 			err = errors.Join(err, discardErr)
 		}
+		if a.otel.Exporting() {
+			// The flush can take seconds when the collector is down; the
+			// cause must not wait for it.
+			a.log.Error("building the app failed", slog.String("error", err.Error()))
+		}
+		a.flush()
 		return nil, err
 	}
 

@@ -409,6 +409,41 @@ func TestFailedStartFlushesTelemetry(t *testing.T) {
 	}
 }
 
+func TestFailedNewFlushesTelemetry(t *testing.T) {
+	setArgs(t)
+	c := exportTo(t)
+	var logs bytes.Buffer
+	boom := errors.New("boom")
+	_, err := gox.New("billing", base(gox.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))), gox.Component(&tracedPool{}), func(b *gox.Builder) error {
+		b.Component(gox.StageServer, func(*gox.App) (lifecycle.Component, error) {
+			recordSpan("factory")
+			return nil, boom
+		})
+		return nil
+	})...)
+	if !errors.Is(err, boom) {
+		t.Fatalf("New = %v, want the cause", err)
+	}
+	for _, span := range []string{"factory", "traced-discard"} {
+		if !c.received(span) {
+			t.Errorf("span %q was not exported when New returned", span)
+		}
+	}
+	// The flush can take seconds, so the cause is logged and not only returned.
+	if !strings.Contains(logs.String(), "boom") {
+		t.Errorf("log = %q, want the cause", logs.String())
+	}
+	// Shut down, not only flushed: New returned no app to do it later.
+	if _, span := otel.Tracer("gox_test").Start(t.Context(), "late"); span.IsRecording() {
+		t.Error("the tracer provider of the failed app still records")
+	}
+}
+
+// tracedPool records a span when it is discarded.
+type tracedPool struct{ traced }
+
+func (*tracedPool) Discard(context.Context) error { recordSpan("traced-discard"); return nil }
+
 // Calling Run twice is an error of the second call; the app that is already
 // running keeps its telemetry.
 func TestSecondRunLeavesTelemetryOfTheRunningAppAlone(t *testing.T) {
