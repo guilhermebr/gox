@@ -180,6 +180,45 @@ func TestHTTPCORSAndBodyLimitComeFromOptionsAndConfig(t *testing.T) {
 	}
 }
 
+func TestHTTPDecodeRejectsWhateverFollowsTheJSONValue(t *testing.T) {
+	t.Setenv("BILLING_HTTP_MAX_BODY_BYTES", "8")
+	base, stop := runHTTP(t, func(a *gox.App) {
+		a.HandleFunc("POST /", func(w http.ResponseWriter, r *http.Request) {
+			var v map[string]any
+			if err := gox.Decode(r, &v); err != nil {
+				gox.Error(w, r, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}, nil)
+	defer stop()
+
+	tests := []struct {
+		body string
+		want int
+	}{
+		{`{}`, http.StatusNoContent},
+		{`{}]`, http.StatusBadRequest},
+		{`{}}`, http.StatusBadRequest},
+		{`{} {}`, http.StatusBadRequest},
+		{`{}` + strings.Repeat(" ", 6), http.StatusNoContent},
+		{`{}` + strings.Repeat(" ", 7), http.StatusRequestEntityTooLarge},
+		{`{"name":"test"}`, http.StatusRequestEntityTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.body, func(t *testing.T) {
+			resp, body := do(t, http.MethodPost, base+"/", strings.NewReader(tt.body))
+			if resp.StatusCode != tt.want {
+				t.Fatalf("status = %d %s, want %d", resp.StatusCode, body, tt.want)
+			}
+			if tt.want != http.StatusNoContent && !strings.Contains(string(body), `"code":"invalid_argument"`) {
+				t.Fatalf("rejection must use the envelope: %s", body)
+			}
+		})
+	}
+}
+
 func TestHTTPRequestTimeoutFromConfig(t *testing.T) {
 	t.Setenv("BILLING_HTTP_REQUEST_TIMEOUT", "30ms")
 	base, stop := runHTTP(t, func(a *gox.App) {

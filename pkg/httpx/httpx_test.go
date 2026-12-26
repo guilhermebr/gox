@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/guilhermebr/gox/pkg/errors"
 	"github.com/guilhermebr/gox/pkg/httpx"
@@ -233,6 +234,80 @@ func TestDecodeStrictJSON(t *testing.T) {
 			t.Fatalf("status = %d, want 413", errors.HTTPStatus(err))
 		}
 	})
+	t.Run("read failure after a complete value", func(t *testing.T) {
+		cause := stderrors.New("connection reset")
+		req := httptest.NewRequest(http.MethodPost, "/",
+			io.MultiReader(strings.NewReader(`{"name":"a"}`), iotest.ErrReader(cause)))
+		var p payload
+		err := httpx.Decode(req, &p)
+		if errors.CodeOf(err) != errors.CodeInvalidArgument || errors.HTTPStatus(err) != http.StatusBadRequest {
+			t.Fatalf("err = %v, want an invalid-argument 400", err)
+		}
+		if !stderrors.Is(err, cause) {
+			t.Fatalf("err = %v, want it to wrap the read failure", err)
+		}
+	})
+}
+
+// The size limit wins over every other problem, wherever in the body the
+// problem is and however the body is split into reads.
+func TestDecodeRequiresTheEndOfTheBodyWithinTheLimit(t *testing.T) {
+	const limit = 8
+	tests := []struct {
+		name string
+		body string
+		want int // 0 means accepted
+	}{
+		{"one value", `{}`, 0},
+		{"trailing whitespace at the limit", `{}` + " \t\r\n  ", 0},
+		{"closing bracket", `{}]`, http.StatusBadRequest},
+		{"closing brace", `{}}`, http.StatusBadRequest},
+		{"comma", `{},`, http.StatusBadRequest},
+		{"not JSON after the value", `{}x`, http.StatusBadRequest},
+		{"second value", `{} {}`, http.StatusBadRequest},
+		{"empty", ``, http.StatusBadRequest},
+		{"only whitespace", `   `, http.StatusBadRequest},
+		{"cut short", `{"a":`, http.StatusBadRequest},
+		{"unknown field", `{"b":1}`, http.StatusBadRequest},
+		{"value over the limit", `{"a":"test"}`, http.StatusRequestEntityTooLarge},
+		{"whitespace over the limit", `{}` + strings.Repeat(" ", 7), http.StatusRequestEntityTooLarge},
+		{"trailing data and over the limit", `{}]` + strings.Repeat(" ", 6), http.StatusRequestEntityTooLarge},
+		{"invalid and over the limit", `]` + strings.Repeat(" ", 8), http.StatusRequestEntityTooLarge},
+		{"unknown field and over the limit", `{"b":1}  `, http.StatusRequestEntityTooLarge},
+		{"far over the limit", `{}` + strings.Repeat(" ", 4096), http.StatusRequestEntityTooLarge},
+	}
+	readers := []struct {
+		name string
+		wrap func(io.Reader) io.Reader
+	}{
+		{"whole", func(r io.Reader) io.Reader { return r }},
+		{"byte by byte", iotest.OneByteReader},
+	}
+	for _, tt := range tests {
+		for _, rd := range readers {
+			t.Run(tt.name+"/"+rd.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "/", rd.wrap(strings.NewReader(tt.body)))
+				req.Body = http.MaxBytesReader(httptest.NewRecorder(), req.Body, limit)
+				var v struct {
+					A any `json:"a"`
+				}
+				err := httpx.Decode(req, &v)
+				if tt.want == 0 {
+					if err != nil {
+						t.Fatalf("err = %v, want the body accepted", err)
+					}
+					return
+				}
+				if err == nil {
+					t.Fatalf("body accepted, want %d", tt.want)
+				}
+				if errors.CodeOf(err) != errors.CodeInvalidArgument || errors.HTTPStatus(err) != tt.want {
+					t.Fatalf("code = %s status = %d (%v), want invalid_argument %d",
+						errors.CodeOf(err), errors.HTTPStatus(err), err, tt.want)
+				}
+			})
+		}
+	}
 }
 
 func TestWriteEnvelopeIsWhatMiddlewareUses(t *testing.T) {

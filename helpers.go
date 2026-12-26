@@ -23,9 +23,10 @@ func Error(w http.ResponseWriter, r *http.Request, err error) {
 	httpx.Error(w, r, err)
 }
 
-// Decode reads a strict JSON body into v. Unknown fields, trailing data,
-// empty bodies and bodies over HTTP_MAX_BODY_BYTES are invalid-argument
-// errors ready for Error.
+// Decode reads a strict JSON body into v. Unknown fields, anything but
+// whitespace after the value, empty bodies and bodies over
+// HTTP_MAX_BODY_BYTES are invalid-argument errors ready for Error. A body
+// over the limit is a 413 whatever else is wrong with it; the rest are 400.
 func Decode(r *http.Request, v any) error {
 	return httpx.Decode(r, v)
 }
