@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -336,6 +337,42 @@ type failing struct{ err error }
 func (f failing) Name() string                { return "failing" }
 func (f failing) Start(context.Context) error { return f.err }
 func (f failing) Stop(context.Context) error  { return nil }
+
+// pool holds a resource from construction on, like a connection pool.
+type pool struct{ userComponent }
+
+func (p *pool) Discard(context.Context) error {
+	p.events.add("discard " + p.name)
+	return nil
+}
+
+func TestFailedNewDiscardsTheComponentsAlreadyBuilt(t *testing.T) {
+	boom := errors.New("boom")
+	for name, fail := range map[string]gox.Option{
+		"a later factory": func(b *gox.Builder) error {
+			b.Component(gox.StageServer, func(*gox.App) (lifecycle.Component, error) { return nil, boom })
+			return nil
+		},
+		"a finish function": func(b *gox.Builder) error {
+			b.Finish(func(*gox.App) error { return boom })
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setArgs(t)
+			ev := &events{}
+			_, err := gox.New("billing", base(fail,
+				gox.Component(&pool{userComponent{name: "pool", events: ev}}),
+				gox.Component(&userComponent{name: "plain", events: ev}))...)
+			if !errors.Is(err, boom) {
+				t.Fatalf("New = %v, want the cause", err)
+			}
+			if got := ev.snapshot(); !slices.Equal(got, []string{"discard pool"}) {
+				t.Errorf("events = %q, want only the pool discarded", got)
+			}
+		})
+	}
+}
 
 func TestAddRegistersUserComponentsAfterNew(t *testing.T) {
 	setArgs(t)

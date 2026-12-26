@@ -45,6 +45,17 @@ type Runner interface {
 	Run(ctx context.Context) error
 }
 
+// Discarder is implemented by components that hold something from the moment
+// they are built, such as a connection pool: Discard releases it when the
+// component will never start, because gox.New failed after building it or
+// because a component before it failed to start. Start and Discard are never
+// both called: a component whose own Start fails cleans up inside
+// Start, and one that started gets Stop. Discard must respect the context
+// deadline.
+type Discarder interface {
+	Discard(ctx context.Context) error
+}
+
 // DefaultStopTimeout bounds each component's Stop when no other value is set.
 const DefaultStopTimeout = 30 * time.Second
 
@@ -147,8 +158,9 @@ func (m *Manager) ordered() []entry {
 }
 
 // Start starts every component in stage order. If one fails, the components
-// already started are stopped in reverse and the error is returned, wrapped
-// with the failing component's name.
+// after it are discarded (see Discarder), the ones already started are
+// stopped, both in reverse, and the error is returned, wrapped with the
+// failing component's name.
 func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Lock()
 	if m.state != stateNew {
@@ -160,16 +172,17 @@ func (m *Manager) Start(ctx context.Context) error {
 	ordered := m.ordered()
 	m.mu.Unlock()
 
-	for _, e := range ordered {
+	for i, e := range ordered {
 		began := time.Now()
 		if err := e.comp.Start(ctx); err != nil {
 			m.log.Error("component failed to start",
 				slog.String("component", e.comp.Name()),
 				slog.String("error", err.Error()))
-			stopErr := m.Stop(ctx)
 			err = fmt.Errorf("lifecycle: start %s: %w", e.comp.Name(), err)
-			if stopErr != nil {
-				err = errors.Join(err, stopErr)
+			// What never started can depend on what did, so it goes first.
+			cleanupErr := errors.Join(m.discard(ctx, ordered[i+1:]), m.Stop(ctx))
+			if cleanupErr != nil {
+				err = errors.Join(err, cleanupErr)
 			}
 			return err
 		}
@@ -184,6 +197,47 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Discard releases the components of a Manager that will never start: it
+// calls Discard, in reverse order, on every one that implements Discarder.
+// Each call gets its own timeout; errors are collected and joined. After
+// Start it does nothing, and after it Start fails.
+func (m *Manager) Discard(ctx context.Context) error {
+	m.mu.Lock()
+	if m.state != stateNew {
+		m.mu.Unlock()
+		return nil
+	}
+	m.state = stateStopped
+	ordered := m.ordered()
+	m.mu.Unlock()
+	return m.discard(ctx, ordered)
+}
+
+func (m *Manager) discard(ctx context.Context, entries []entry) error {
+	// A start canceled by a signal must not cost the cleanup its budget.
+	ctx = context.WithoutCancel(ctx)
+	var errs []error
+	for _, e := range slices.Backward(entries) {
+		d, ok := e.comp.(Discarder)
+		if !ok {
+			continue
+		}
+		name := e.comp.Name()
+		discardCtx, cancel := context.WithTimeout(ctx, m.stopTimeout)
+		err := d.Discard(discardCtx)
+		cancel()
+		if err != nil {
+			m.log.Error("component failed to discard",
+				slog.String("component", name),
+				slog.String("error", err.Error()))
+			errs = append(errs, fmt.Errorf("lifecycle: discard %s: %w", name, err))
+			continue
+		}
+		m.log.Debug("component discarded", slog.String("component", name))
+	}
+	return errors.Join(errs...)
 }
 
 func (m *Manager) launch(name string, r Runner) {
