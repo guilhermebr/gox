@@ -37,7 +37,8 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 ## How to run checks
 
 ```
-make ci              # everything CI runs on every PR except integration and vulncheck: fmt-check vet lint test generate-check llm-check check-recipes check-deps check-lint-rules tidy-check
+make ci              # everything CI runs on every PR except integration and vulncheck: fmt-check vet lint build test generate-check llm-check check-recipes check-deps check-lint-rules tidy-check
+make build           # compile and link every package in every module; writes no binaries
 make test            # race tests, every module
 make test-integration# needs DATABASE_URL pointing at a throwaway postgres database the tests own; CI provides one
 make lint            # golangci-lint v2 with the shared .golangci.yml
