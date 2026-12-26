@@ -93,7 +93,7 @@ root version that is not fetchable yet:
    module. `make ci` runs under `go.work` and will pass either way, so it
    cannot tell you whether a tag works.
 
-Released so far: root at `v0.6.0`; `postgres` at `v0.3.1`; `web` at
+Released so far: root at `v0.7.0`; `postgres` at `v0.3.1`; `web` at
 `v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
 `v0.1.2`; `jobs`, `providers/s3`, `providers/temporal` at `v0.1.3`;
 `providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. The nested
