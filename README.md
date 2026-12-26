@@ -171,7 +171,9 @@ module each (`providers/mailgun`, `providers/posthog`, `providers/resend`, `prov
 ```
 go install github.com/guilhermebr/gox/cmd/gox@latest
 gox new billing --module github.com/acme/billing --postgres --web
-cd billing && make run
+cd billing
+export BILLING_POSTGRES_URL=postgres://user:pass@localhost:5432/billing?sslmode=disable
+make run
 ```
 
 `gox new` renders `cmd/<name>/main.go`, an example feature with a test,
@@ -181,6 +183,16 @@ package and `postgres.Enable`; `--web` adds a templ layout, a home page and
 embedded static assets. The result builds, tests, runs and answers
 `/healthz` with zero edits; a test in this repository proves it on every
 commit.
+
+`gox new` ends by running `go mod tidy`. Its exit code tells a script how far
+it got:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The service is ready. |
+| 1 | The files were not all written, for example because one already exists. |
+| 2 | Bad usage: no name or an unknown flag. |
+| 3 | The files are written, but `go mod tidy` failed. They are kept, and stderr lists the steps that finish the service. Do not run `gox new` again over them. |
 
 ## Documentation
 

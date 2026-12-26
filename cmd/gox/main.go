@@ -5,8 +5,11 @@
 //	gox docs [-root DIR] [-o FILE] [-check]
 //
 // new renders a service that builds, tests, runs and answers /healthz with
-// zero edits. migration writes the next numbered pair of SQL migration
-// files. docs regenerates llm.txt from source (or verifies it).
+// zero edits. It exits 0 when the service is ready, 1 when the files could
+// not be written, 2 on bad usage and 3 when the files are in place but
+// go mod tidy failed; stderr then lists the steps that finish the service.
+// migration writes the next numbered pair of SQL migration files. docs
+// regenerates llm.txt from source (or verifies it).
 package main
 
 import (
@@ -71,6 +74,11 @@ func newMigration(args []string) int {
 	return 0
 }
 
+// exitNotTidied is new's exit code when every file was written but
+// go mod tidy failed: the service is kept and needs its dependencies
+// resolved. 1 stays for errors that leave no complete service.
+const exitNotTidied = 3
+
 func newService(args []string) int {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	module := fs.String("module", "", "Go module path (default: github.com/<user>/<name> is NOT guessed; default is the name)")
@@ -81,6 +89,7 @@ func newService(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: gox new <name> [flags]")
 		fs.PrintDefaults()
+		fmt.Fprintln(os.Stderr, "exit codes: 0 service ready, 1 files not written, 2 bad usage, 3 files written but go mod tidy failed")
 	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		fs.Usage()
@@ -119,19 +128,27 @@ func newService(args []string) int {
 	tidy.Dir = *dir
 	tidy.Stdout, tidy.Stderr = os.Stdout, os.Stderr
 	if err := tidy.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "go mod tidy failed (%v); run it yourself once the gox modules are reachable\n", err)
+		fmt.Fprintf(os.Stderr, "\ngo mod tidy failed (%v). The files in %s are complete; fix the cause above, then finish from there:\n%s", err, *dir, steps(name, *dir, *postgres, *web, "go mod tidy"))
+		return exitNotTidied
 	}
-
-	prefix := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
-	fmt.Printf("\nnext:\n  cd %s\n  make run                # :8080 public, :9090 admin\n  make test lint\n", *dir)
-	if *postgres {
-		fmt.Printf("  export %s_POSTGRES_URL=postgres://user:pass@localhost:5432/%s?sslmode=disable\n", prefix, name)
-	}
-	if *web {
-		fmt.Printf("  make assets             # vendor htmx and Alpine.js into static/js\n")
-	}
-	fmt.Printf("  read AGENTS.md before handing it to an agent\n")
+	fmt.Printf("\nnext:\n%s", steps(name, *dir, *postgres, *web))
 	return 0
+}
+
+// steps lists what to run to start the service in dir, one indented line
+// each: pending first, then whatever make run needs, then make run.
+func steps(name, dir string, postgres, web bool, pending ...string) string {
+	lines := append([]string{"cd " + dir}, pending...)
+	if postgres {
+		prefix := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+		lines = append(lines, fmt.Sprintf("export %s_POSTGRES_URL=postgres://user:pass@localhost:5432/%s?sslmode=disable", prefix, name))
+	}
+	lines = append(lines, "make run                # :8080 public, :9090 admin", "make test lint")
+	if web {
+		lines = append(lines, "make assets             # vendor htmx and Alpine.js into static/js")
+	}
+	lines = append(lines, "read AGENTS.md before handing it to an agent")
+	return "  " + strings.Join(lines, "\n  ") + "\n"
 }
 
 // spec lists what llm.txt documents, in order. Adding a feature package
