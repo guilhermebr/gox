@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -342,4 +344,109 @@ func TestManagerStopDoesNotHangOnARunnerThatIgnoresCancellation(t *testing.T) {
 		t.Fatal("Stop hung on a runner that ignores cancellation")
 	}
 	close(block)
+}
+
+// discardable is a recorder that also implements lifecycle.Discarder.
+type discardable struct {
+	*recorder
+	discard func(ctx context.Context) error
+}
+
+func (d *discardable) Discard(ctx context.Context) error {
+	d.record("discard " + d.name)
+	if d.discard != nil {
+		return d.discard(ctx)
+	}
+	return nil
+}
+
+func TestManagerDiscardsComponentsThatNeverStartedWhenOneFails(t *testing.T) {
+	h := &harness{}
+	m := lifecycle.NewManager(lifecycle.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	boom := errors.New("boom")
+	failing := h.comp("failing")
+	failing.startErr = boom
+	m.Add(1, &discardable{recorder: h.comp("started")})
+	m.Add(2, &discardable{recorder: failing})
+	m.Add(3, &discardable{recorder: h.comp("waiting")})
+	m.Add(4, h.comp("plain")) // no Discard: neither stopped nor discarded
+	m.Add(5, &discardable{recorder: h.comp("last")})
+
+	if err := m.Start(t.Context()); !errors.Is(err, boom) {
+		t.Fatalf("Start = %v", err)
+	}
+	if err := m.Discard(t.Context()); err != nil {
+		t.Errorf("Discard after a failed Start = %v, want nothing left to do", err)
+	}
+	// What never started can depend on what did, so it goes first.
+	want := []string{"start started", "start failing", "discard last", "discard waiting", "stop started"}
+	if got := h.snapshot(); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
+func TestManagerDiscardReleasesEverythingOnceWhenNothingStarted(t *testing.T) {
+	h := &harness{}
+	m := lifecycle.NewManager(lifecycle.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	boom := errors.New("boom")
+	m.Add(2, &discardable{recorder: h.comp("b"), discard: func(context.Context) error { return boom }})
+	m.Add(1, &discardable{recorder: h.comp("a")})
+
+	if err := m.Discard(t.Context()); !errors.Is(err, boom) || !strings.Contains(err.Error(), "discard b") {
+		t.Errorf("Discard = %v, want the error and the component", err)
+	}
+	if err := m.Discard(t.Context()); err != nil {
+		t.Errorf("second Discard = %v", err)
+	}
+	if err := m.Start(t.Context()); err == nil {
+		t.Error("Start after Discard must fail")
+	}
+	want := []string{"discard b", "discard a"}
+	if got := h.snapshot(); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
+func TestManagerDiscardLeavesARunningServiceAlone(t *testing.T) {
+	h := &harness{}
+	m := lifecycle.NewManager(lifecycle.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	m.Add(1, &discardable{recorder: h.comp("a")})
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Discard(t.Context()); err != nil {
+		t.Errorf("Discard = %v", err)
+	}
+	if err := m.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"start a", "stop a"}
+	if got := h.snapshot(); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
+// A canceled start (SIGTERM during boot) still gives Discard its full budget.
+func TestManagerDiscardGetsItsOwnBudget(t *testing.T) {
+	h := &harness{}
+	m := lifecycle.NewManager(
+		lifecycle.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+		lifecycle.WithStopTimeout(20*time.Millisecond))
+	failing := h.comp("failing")
+	failing.startErr = context.Canceled
+	m.Add(1, failing)
+	var before error
+	m.Add(2, &discardable{recorder: h.comp("slow"), discard: func(ctx context.Context) error {
+		before = ctx.Err()
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := m.Start(ctx); !errors.Is(err, context.Canceled) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Start = %v, want the start error joined with the discard timeout", err)
+	}
+	if before != nil {
+		t.Errorf("Discard received a context already done: %v", before)
+	}
 }

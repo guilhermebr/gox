@@ -27,7 +27,8 @@ type Option func(*Builder) error
 // New builds an App: it applies the options, loads and validates config in
 // one pass, builds the logger, runs every component factory, and wires the
 // admin server. Nothing is started until Run. On error the returned error
-// names what to fix.
+// names what to fix, and the components already built are discarded (see
+// lifecycle.Discarder).
 func New(name string, opts ...Option) (*App, error) {
 	if name == "" {
 		return nil, errors.New("gox: New: name must not be empty")
@@ -324,27 +325,11 @@ func (b *Builder) build() (*App, error) {
 		b.buildHTTPClient(a)
 	}
 
-	for _, fn := range b.setups {
-		if err := fn(a); err != nil {
-			return nil, fmt.Errorf("gox: %w", err)
+	if err := b.assemble(a); err != nil {
+		if discardErr := a.manager.Discard(context.Background()); discardErr != nil {
+			err = errors.Join(err, discardErr)
 		}
-	}
-	sort.SliceStable(b.factories, func(i, j int) bool { return b.factories[i].stage < b.factories[j].stage })
-	for _, f := range b.factories {
-		c, err := f.fn(a)
-		if err != nil {
-			return nil, fmt.Errorf("gox: building component at stage %d: %w", f.stage, err)
-		}
-		if c == nil {
-			return nil, fmt.Errorf("gox: component factory at stage %d returned nil", f.stage)
-		}
-		a.add(int(f.stage), c)
-	}
-
-	for _, fn := range b.finishes {
-		if err := fn(a); err != nil {
-			return nil, fmt.Errorf("gox: %w", err)
-		}
+		return nil, err
 	}
 
 	if !b.adminDisabled {
@@ -355,4 +340,33 @@ func (b *Builder) build() (*App, error) {
 		a.add(int(stageAdmin), srv)
 	}
 	return a, nil
+}
+
+// assemble runs what the options registered: setups, component factories in
+// stage order, then finishes. When it fails, the components it already added
+// to a are the caller's to discard.
+func (b *Builder) assemble(a *App) error {
+	for _, fn := range b.setups {
+		if err := fn(a); err != nil {
+			return fmt.Errorf("gox: %w", err)
+		}
+	}
+	sort.SliceStable(b.factories, func(i, j int) bool { return b.factories[i].stage < b.factories[j].stage })
+	for _, f := range b.factories {
+		c, err := f.fn(a)
+		if err != nil {
+			return fmt.Errorf("gox: building component at stage %d: %w", f.stage, err)
+		}
+		if c == nil {
+			return fmt.Errorf("gox: component factory at stage %d returned nil", f.stage)
+		}
+		a.add(int(f.stage), c)
+	}
+
+	for _, fn := range b.finishes {
+		if err := fn(a); err != nil {
+			return fmt.Errorf("gox: %w", err)
+		}
+	}
+	return nil
 }

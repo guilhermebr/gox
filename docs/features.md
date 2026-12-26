@@ -132,6 +132,7 @@ func (c *component) Name() string { return "redis" }
 // Start pings so a wrong URL fails the boot, not the first request.
 func (c *component) Start(ctx context.Context) error {
 	if err := c.client.Ping(ctx).Err(); err != nil {
+		_ = c.client.Close() // Stop does not follow a failed Start
 		return fmt.Errorf("redis: ping: %w", err)
 	}
 	c.log.Info("redis connected")
@@ -139,6 +140,9 @@ func (c *component) Start(ctx context.Context) error {
 }
 
 func (c *component) Stop(context.Context) error { return c.client.Close() }
+
+// Discard closes the client when the app fails before Start.
+func (c *component) Discard(context.Context) error { return c.client.Close() }
 
 // Ready makes the client part of /readyz.
 func (c *component) Ready(ctx context.Context) error { return c.client.Ping(ctx).Err() }
@@ -159,6 +163,13 @@ The `Builder` methods, and when to use each:
 Stages: `StageDatastore` (databases, caches), `StageClient` (clients of
 other services), `StageUser` (the service's own components), `StageServer`
 (listeners). Lower starts first, stops last.
+
+A component that holds something from the moment its factory builds it (a
+pool with background connections) also implements `lifecycle.Discarder`:
+gox calls `Discard` instead of `Start` when the component will never start,
+because `gox.New` failed in another feature or an earlier component failed to
+start. A component whose own `Start` fails cleans up before returning, since
+neither `Stop` nor `Discard` follows.
 
 ## 4. Tests
 
