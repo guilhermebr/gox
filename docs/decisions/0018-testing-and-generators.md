@@ -26,7 +26,10 @@ free port, running the app in a goroutine and waiting for readiness.
 - **`gox migration <name>`** writes the next numbered `.up.sql` and
   `.down.sql` pair, keeping the width the directory already uses. It writes
   files and nothing else: migrations are embedded by glob, so there is no
-  registry to edit and no code to generate.
+  registry to edit and no code to generate. A lock file in the directory
+  keeps simultaneous runs from taking the same number; it was preferred over
+  an OS file lock, which needs code per platform. A killed run can leave it
+  behind, and the next one says which file to delete.
 - **Recipes are read from the module cache.** `docs/recipes` and `llm.txt`
   are part of the root module, so a generated service's `AGENTS.md` locates
   both with `go list -m -f '{{.Dir}}'` and an agent reads the files for the

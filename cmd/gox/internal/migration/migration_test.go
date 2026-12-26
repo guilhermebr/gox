@@ -1,9 +1,11 @@
 package migration_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/guilhermebr/gox/cmd/gox/internal/migration"
@@ -70,5 +72,81 @@ func TestCreateErrorsNameTheFix(t *testing.T) {
 		if _, _, err := migration.Create(t.TempDir(), bad); err == nil || !strings.Contains(err.Error(), "letters, digits and underscores") {
 			t.Fatalf("name %q: err = %v", bad, err)
 		}
+	}
+}
+
+func names(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+func TestCreateLeavesNothingWhenTheSecondFileFails(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "000001_init.up.sql", "000001_init.down.sql")
+
+	// Most filesystems cap a name at 255 bytes: the up file fits exactly and
+	// the down file, two bytes longer, does not.
+	slug := strings.Repeat("a", 255-len("000002_.up.sql"))
+	if up, _, err := migration.Create(dir, slug); err == nil {
+		t.Skipf("this filesystem accepts the down file of %s", filepath.Base(up))
+	}
+	if got := names(t, dir); len(got) != 2 {
+		t.Fatalf("after a failed create the directory holds %q, want only the first migration", got)
+	}
+
+	up, _, err := migration.Create(dir, "add_status")
+	if err != nil {
+		t.Fatalf("Create after a failure: %v", err)
+	}
+	if filepath.Base(up) != "000002_add_status.up.sql" {
+		t.Fatalf("next migration = %s, want the number the failure gave back", filepath.Base(up))
+	}
+}
+
+func TestCreateConcurrentlyNeverRepeatsAVersion(t *testing.T) {
+	const n = 16
+	for name, slug := range map[string]func(int) string{
+		"different names": func(i int) string { return fmt.Sprintf("change_%d", i) },
+		"same name":       func(int) string { return "change" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "000004_init.up.sql", "000004_init.down.sql")
+
+			start := make(chan struct{})
+			ups, errs := make([]string, n), make([]error, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() {
+					<-start
+					ups[i], _, errs[i] = migration.Create(dir, slug(i))
+				})
+			}
+			close(start)
+			wg.Wait()
+
+			owner := map[string]string{}
+			for i, up := range ups {
+				if errs[i] != nil {
+					t.Fatalf("Create: %v", errs[i])
+				}
+				version, _, _ := strings.Cut(filepath.Base(up), "_")
+				if prev, taken := owner[version]; taken {
+					t.Errorf("version %s went to both %s and %s", version, prev, filepath.Base(up))
+				}
+				owner[version] = filepath.Base(up)
+			}
+			if got := names(t, dir); len(got) != 2*(n+1) {
+				t.Errorf("directory holds %d files, want %d: %q", len(got), 2*(n+1), got)
+			}
+		})
 	}
 }
