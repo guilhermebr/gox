@@ -106,7 +106,18 @@ type component struct {
 
 func (c *component) Name() string { return "temporal" }
 
+// Start checks the connection and starts the workers. The lifecycle manager
+// stops only components whose Start succeeded, so a failed Start stops the
+// workers and closes the client itself.
 func (c *component) Start(ctx context.Context) error {
+	if err := c.start(ctx); err != nil {
+		_ = c.Stop(ctx)
+		return err
+	}
+	return nil
+}
+
+func (c *component) start(ctx context.Context) error {
 	if err := c.Ready(ctx); err != nil {
 		return err
 	}
@@ -117,10 +128,12 @@ func (c *component) Start(ctx context.Context) error {
 	defer c.f.mu.Unlock()
 	for _, queue := range c.f.order {
 		w := c.f.workers[queue]
+		// Listed before it starts: a worker whose Start fails can already
+		// have pollers running, and stopping it ends them.
+		c.started = append(c.started, w)
 		if err := w.Start(); err != nil {
 			return fmt.Errorf("temporal: start worker %q: %w", queue, err)
 		}
-		c.started = append(c.started, w)
 	}
 	return nil
 }

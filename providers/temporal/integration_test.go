@@ -4,7 +4,9 @@ package temporal_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,5 +56,63 @@ func TestAWorkflowRunsOnTheAppsWorkerAndDrainsOnShutdown(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("RunContext = %v", err)
+	}
+}
+
+// lateFailure fails a worker's Start after the SDK started its pollers.
+type lateFailure struct{ worker.PluginBase }
+
+var errLate = errors.New("late failure")
+
+func (lateFailure) Name() string { return "late-failure" }
+
+func (lateFailure) StartWorker(ctx context.Context, o worker.PluginStartWorkerOptions, next func(context.Context, worker.PluginStartWorkerOptions) error) error {
+	if err := next(ctx, o); err != nil {
+		return err
+	}
+	return errLate
+}
+
+func TestAFailedStartLeavesNoWorkerPolling(t *testing.T) {
+	addr := os.Getenv("TEMPORAL_ADDRESS")
+	if addr == "" {
+		t.Skip("TEMPORAL_ADDRESS not set")
+	}
+	t.Setenv("BILLING_TEMPORAL_ADDRESS", addr)
+	a := newApp(t)
+	queues := []string{"gox-test-started", "gox-test-failed"}
+	for i, queue := range queues {
+		opts := worker.Options{}
+		if i == 1 {
+			opts.Plugins = []worker.Plugin{lateFailure{}}
+		}
+		w := temporal.Worker(a, queue, opts)
+		w.RegisterWorkflow(greetWorkflow)
+		w.RegisterActivity(greetActivity)
+	}
+
+	err := a.RunContext(t.Context())
+	if !errors.Is(err, errLate) || !strings.Contains(err.Error(), queues[1]) {
+		t.Fatalf("RunContext = %v, want the failure and its task queue", err)
+	}
+	if _, err := temporal.From(a).CheckHealth(t.Context(), nil); err == nil {
+		t.Error("the client must be closed")
+	}
+
+	other, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	for _, queue := range queues {
+		run, err := other.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{
+			TaskQueue: queue, WorkflowExecutionTimeout: 3 * time.Second,
+		}, greetWorkflow, "ana")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.Get(t.Context(), nil); err == nil {
+			t.Errorf("a worker still polls %s after the failed start", queue)
+		}
 	}
 }
