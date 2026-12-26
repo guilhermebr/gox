@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 
@@ -61,12 +62,23 @@ func main() {
 	}
 
 	a.HandleFunc("POST /invoices/{id}/receipt", func(w http.ResponseWriter, r *http.Request) {
+		ctx, id := r.Context(), r.PathValue("id")
 		// InsertTx: the job exists only if the change that needs it commits.
-		err := pgx.BeginFunc(r.Context(), postgres.From(a), func(tx pgx.Tx) error {
-			if _, err := tx.Exec(r.Context(), "UPDATE invoices SET receipt_requested = true WHERE id = $1", r.PathValue("id")); err != nil {
+		err := pgx.BeginFunc(ctx, postgres.From(a), func(tx pgx.Tx) error {
+			// FOR UPDATE makes concurrent requests for one invoice take turns,
+			// so only the first finds the receipt not requested yet.
+			var requested bool
+			err := tx.QueryRow(ctx, "SELECT receipt_requested FROM invoices WHERE id = $1 FOR UPDATE", id).Scan(&requested)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return gox.NotFound("invoice %s", id)
+			}
+			if err != nil || requested {
+				return err // nil when already requested: the answer is 202 again
+			}
+			if _, err := tx.Exec(ctx, "UPDATE invoices SET receipt_requested = true WHERE id = $1", id); err != nil {
 				return err
 			}
-			_, err := jobs.From(a).InsertTx(r.Context(), tx, SendReceipt{InvoiceID: r.PathValue("id")}, nil)
+			_, err = jobs.From(a).InsertTx(ctx, tx, SendReceipt{InvoiceID: id}, nil)
 			return err
 		})
 		if err != nil {
@@ -81,6 +93,14 @@ func main() {
 	}
 }
 ```
+
+The route needs `receipt_requested boolean NOT NULL DEFAULT false` on
+`invoices`. An invoice that does not exist gets a 404 and no job. Each invoice
+gets one job however many times the route is called: a repeated call answers
+202 like the first, so a client that lost the response can call again. River
+retries a failed job, so one job can still run its worker more than once:
+make the work safe to repeat, for example by passing the email provider an
+idempotency key.
 
 Every process registers the same workers, whether it works jobs or only
 inserts them: a kind nobody registered cannot be enqueued. A process with no
