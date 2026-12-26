@@ -1,0 +1,44 @@
+name: Published modules
+
+# Builds the released versions from the Go module proxy, outside the checkout.
+# It is not part of CI: a pull request cannot change what is already released,
+# and one must not fail because the proxy is unreachable or because the
+# version it prepares has no tag yet.
+on:
+  push:
+    tags: ["v*", "**/v*"]
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Tags pushed one after the other are one release: only the last run has to
+# finish, because every run checks all modules.
+concurrency:
+  group: published-modules
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.26.x"
+
+jobs:
+  check:
+    name: check released versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags say what is released
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: false # the check downloads every module itself
+
+      - name: make check-published
+        shell: bash # with pipefail, so tee does not hide a failure
+        run: make --silent check-published | tee -a "$GITHUB_STEP_SUMMARY"

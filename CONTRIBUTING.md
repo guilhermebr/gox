@@ -38,6 +38,7 @@ make lint             # golangci-lint with the shared .golangci.yml
 make check-deps       # prove a root-only example links no feature dependency
 make check-lint-rules # prove the depguard rules and the exhaustiveness linters fire
 make vulncheck        # govulncheck
+make check-published  # build the released versions from the module proxy (needs network and the tags)
 make tidy             # go mod tidy in every module
 make tidy-check       # fail if any go.mod or go.sum is not tidy
 ```
@@ -72,4 +73,8 @@ corresponding targets.
 ## Releases
 
 Modules are versioned independently using module-path tags, e.g.
-`postgres/v0.2.0`, `web/v0.1.0`.
+`postgres/v0.2.0`, `web/v0.1.0`. The root is released first and the modules
+that need its new version after it; "Releasing a module" in `AGENTS.md` has
+the steps. `make check-published` then builds every released module outside
+this checkout, and the "Published modules" workflow runs it on every release
+tag and every night.
