@@ -114,8 +114,18 @@ type component struct {
 func (c *component) Name() string { return "postgres" }
 
 // Start pings, then migrates on a dedicated short-lived connection: the
-// migration lock lives on that connection, not in the shared pool.
+// migration lock lives on that connection, not in the shared pool. The
+// lifecycle manager stops only components whose Start succeeded, so a failed
+// Start closes the pool itself.
 func (c *component) Start(ctx context.Context) error {
+	if err := c.start(ctx); err != nil {
+		c.abandon()
+		return err
+	}
+	return nil
+}
+
+func (c *component) start(ctx context.Context) error {
 	pingCtx, cancel := context.WithTimeout(ctx, c.cfg.ConnectTimeout)
 	defer cancel()
 	if err := c.pool.Ping(pingCtx); err != nil {
@@ -131,6 +141,25 @@ func (c *component) Start(ctx context.Context) error {
 	}
 	c.metrics = registerPoolMetrics(c.pool)
 	return nil
+}
+
+// abandonWait bounds how long a failed Start waits for the pool to close.
+const abandonWait = time.Second
+
+// abandon closes the pool after a failed Start. Close refuses new work at
+// once, then waits for pending dials (up to the connect timeout) and for
+// connections the service still holds, which may be forever. The wait goes
+// on in the background so that it cannot hide the startup error.
+func (c *component) abandon() {
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		c.pool.Close()
+	}()
+	select {
+	case <-closed:
+	case <-time.After(abandonWait):
+	}
 }
 
 func (c *component) Stop(context.Context) error {

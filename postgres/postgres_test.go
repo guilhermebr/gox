@@ -1,9 +1,11 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -152,4 +154,61 @@ func TestMigrationsTableMustBeAnIdentifier(t *testing.T) {
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "POSTGRES_MIGRATIONS_TABLE") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func assertPoolClosed(t *testing.T, a *gox.App) {
+	t.Helper()
+	// Closed, not merely unreachable: a pool left open would dial again.
+	if err := postgres.From(a).Ping(t.Context()); err == nil || !strings.Contains(err.Error(), "closed pool") {
+		t.Errorf("Ping after a failed start = %v, want a closed pool", err)
+	}
+	if a.Health().IsReady() {
+		t.Error("the app must not report ready")
+	}
+}
+
+func TestFailedPingClosesThePool(t *testing.T) {
+	setArgs(t)
+	t.Setenv("BILLING_POSTGRES_URL", "postgres://u:p@127.0.0.1:"+refusedPort(t)+"/db")
+	a, err := newApp(t, postgres.Enable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(postgres.From(a).Close)
+
+	err = a.RunContext(t.Context())
+	var op *net.OpError
+	if !errors.As(err, &op) || !strings.Contains(err.Error(), "postgres: ping") {
+		t.Fatalf("RunContext = %v, want the dial error of the ping", err)
+	}
+	assertPoolClosed(t, a)
+}
+
+// The pool dials its idle connections in the background, and closing it
+// waits for them. A canceled start must not wait out the connect timeout.
+func TestCanceledStartClosesThePoolWithoutWaitingForPendingDials(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0") // accepts in the backlog, never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	setArgs(t)
+	t.Setenv("BILLING_POSTGRES_URL", "postgres://u:p@"+l.Addr().String()+"/db?sslmode=disable")
+	t.Setenv("BILLING_POSTGRES_CONNECT_TIMEOUT", "8s")
+	a, err := newApp(t, postgres.Enable())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	err = a.RunContext(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("RunContext = %v", err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("RunContext returned after %v", took)
+	}
+	assertPoolClosed(t, a)
 }

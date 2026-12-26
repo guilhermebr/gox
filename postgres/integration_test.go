@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -147,6 +148,53 @@ func TestIntegrationBootFailsFastOnUnreachableDatabase(t *testing.T) {
 	err = a.RunContext(ctx)
 	if err == nil || a.Health().IsReady() {
 		t.Fatalf("RunContext = %v ready=%v; a lazy pool must not report healthy", err, a.Health().IsReady())
+	}
+}
+
+func TestIntegrationFailedMigrationClosesThePool(t *testing.T) {
+	url := databaseURL(t)
+	t.Cleanup(func() {
+		conn, err := pgx.Connect(context.Background(), url)
+		if err != nil {
+			t.Errorf("cleanup: %v", err)
+			return
+		}
+		defer func() { _ = conn.Close(context.Background()) }()
+		if _, err := conn.Exec(context.Background(), "DROP TABLE IF EXISTS failed_migrations"); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+	})
+	broken := fstest.MapFS{"000001_broken.up.sql": {Data: []byte("SELECT * FROM gox_no_such_table")}}
+
+	for _, held := range []bool{false, true} {
+		t.Run(map[bool]string{false: "idle pool", true: "connection still held"}[held], func(t *testing.T) {
+			setArgs(t)
+			t.Setenv("BILLING_POSTGRES_URL", url)
+			t.Setenv("BILLING_POSTGRES_MIGRATIONS_TABLE", "failed_migrations")
+			a, err := newApp(t, postgres.Enable(postgres.WithMigrations(broken)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held {
+				conn, err := postgres.From(a).Acquire(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Release()
+			}
+
+			done := make(chan error, 1)
+			go func() { done <- a.RunContext(t.Context()) }()
+			select {
+			case err = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("RunContext did not return after the migration failed")
+			}
+			if err == nil || !strings.Contains(err.Error(), "postgres: migrate") {
+				t.Fatalf("RunContext = %v, want the migration error", err)
+			}
+			assertPoolClosed(t, a)
+		})
 	}
 }
 
