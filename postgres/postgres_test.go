@@ -13,6 +13,7 @@ import (
 
 	"github.com/guilhermebr/gox"
 	"github.com/guilhermebr/gox/pkg/config"
+	"github.com/guilhermebr/gox/pkg/lifecycle"
 	"github.com/guilhermebr/gox/postgres"
 )
 
@@ -160,7 +161,7 @@ func assertPoolClosed(t *testing.T, a *gox.App) {
 	t.Helper()
 	// Closed, not merely unreachable: a pool left open would dial again.
 	if err := postgres.From(a).Ping(t.Context()); err == nil || !strings.Contains(err.Error(), "closed pool") {
-		t.Errorf("Ping after a failed start = %v, want a closed pool", err)
+		t.Errorf("Ping after a failed startup = %v, want a closed pool", err)
 	}
 	if a.Health().IsReady() {
 		t.Error("the app must not report ready")
@@ -209,6 +210,50 @@ func TestCanceledStartClosesThePoolWithoutWaitingForPendingDials(t *testing.T) {
 	}
 	if took := time.Since(began); took > 5*time.Second {
 		t.Errorf("RunContext returned after %v", took)
+	}
+	assertPoolClosed(t, a)
+}
+
+// broken fails to start.
+type broken struct{ err error }
+
+func (broken) Name() string                  { return "broken" }
+func (b broken) Start(context.Context) error { return b.err }
+func (broken) Stop(context.Context) error    { return nil }
+
+func TestFailedNewClosesThePool(t *testing.T) {
+	setArgs(t)
+	t.Setenv("BILLING_POSTGRES_URL", "postgres://u:p@127.0.0.1:"+refusedPort(t)+"/db")
+	boom := errors.New("boom")
+	var built *gox.App // New returns none when it fails
+	_, err := newApp(t, postgres.Enable(), func(b *gox.Builder) error {
+		b.Component(gox.StageUser, func(a *gox.App) (lifecycle.Component, error) {
+			built = a
+			return nil, boom
+		})
+		return nil
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("New = %v, want the cause", err)
+	}
+	t.Cleanup(postgres.From(built).Close)
+	assertPoolClosed(t, built)
+}
+
+func TestAnEarlierComponentThatFailsToStartClosesThePool(t *testing.T) {
+	setArgs(t)
+	t.Setenv("BILLING_POSTGRES_URL", "postgres://u:p@127.0.0.1:"+refusedPort(t)+"/db")
+	boom := errors.New("boom")
+	a, err := newApp(t, func(b *gox.Builder) error {
+		b.Component(gox.StageDatastore, func(*gox.App) (lifecycle.Component, error) { return broken{boom}, nil })
+		return nil
+	}, postgres.Enable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(postgres.From(a).Close)
+	if err := a.RunContext(t.Context()); !errors.Is(err, boom) {
+		t.Fatalf("RunContext = %v, want the cause", err)
 	}
 	assertPoolClosed(t, a)
 }

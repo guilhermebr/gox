@@ -143,10 +143,17 @@ func (c *component) start(ctx context.Context) error {
 	return nil
 }
 
-// abandonWait bounds how long a failed Start waits for the pool to close.
+// Discard closes the pool when the app fails before Start: the pool dials its
+// idle connections from the moment it is built.
+func (c *component) Discard(context.Context) error {
+	c.abandon()
+	return nil
+}
+
+// abandonWait bounds how long a failed startup waits for the pool to close.
 const abandonWait = time.Second
 
-// abandon closes the pool after a failed Start. Close refuses new work at
+// abandon closes the pool after a failed startup. Close refuses new work at
 // once, then waits for pending dials (up to the connect timeout) and for
 // connections the service still holds, which may be forever. The wait goes
 // on in the background so that it cannot hide the startup error.
