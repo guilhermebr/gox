@@ -5,6 +5,7 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	stderrors "errors"
@@ -88,24 +89,32 @@ func Error(w http.ResponseWriter, r *http.Request, err error) {
 	WriteError(w, r, status, env)
 }
 
-// Decode reads a JSON body into v strictly: unknown fields, trailing data,
-// empty bodies and bodies over the MaxBytes limit are all invalid-argument
-// errors with a message that says what was wrong.
+// Decode reads a JSON body into v strictly: unknown fields, anything but
+// whitespace after the value, empty bodies and bodies over the MaxBytes limit
+// are all invalid-argument errors with a message that says what was wrong. A
+// body over the limit is a 413 whatever else is wrong with it; the rest are
+// 400.
 func Decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		var maxErr *http.MaxBytesError
-		switch {
-		case stderrors.As(err, &maxErr):
+	// The whole body is read before any of it is parsed, so that which error
+	// wins does not depend on how much the JSON decoder happens to buffer.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		if maxErr, ok := stderrors.AsType[*http.MaxBytesError](err); ok {
 			return errors.Newf(errors.CodeInvalidArgument, "request body too large (limit %d bytes)", maxErr.Limit).
 				WithHTTPStatus(http.StatusRequestEntityTooLarge)
-		case stderrors.Is(err, io.EOF):
+		}
+		return errors.Wrap(err, errors.CodeInvalidArgument, fmt.Sprintf("invalid JSON body: %v", err))
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		if stderrors.Is(err, io.EOF) {
 			return errors.New(errors.CodeInvalidArgument, "request body is empty")
 		}
 		return errors.Wrap(err, errors.CodeInvalidArgument, fmt.Sprintf("invalid JSON body: %v", err))
 	}
-	if dec.More() {
+	// Not dec.More: it answers false for a closing bracket or brace too.
+	if err := dec.Decode(new(json.RawMessage)); !stderrors.Is(err, io.EOF) {
 		return errors.New(errors.CodeInvalidArgument, "request body has trailing data after the JSON value")
 	}
 	return nil
