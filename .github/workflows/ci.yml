@@ -72,6 +72,11 @@ jobs:
           check-latest: true
           cache-dependency-path: "**/go.sum"
 
+      - run: make build
+
+      - name: make build leaves the tree clean
+        run: test -z "$(git status --porcelain | tee /dev/stderr)"
+
       - run: make generate-check llm-check check-recipes check-deps tidy-check
 
   integration:

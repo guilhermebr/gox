@@ -17,9 +17,12 @@ TEMPL := go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION)
 
 all: ci
 
-## build: compile every package in every module (binaries go to a temp dir)
+## build: compile and link every package in every module (writes no binaries)
+# -o /dev/null discards the binaries. An output directory fails on the library
+# modules, and without -o a module whose only package is a command gets a
+# binary in its directory.
 build:
-	$(call foreach_module,go build -o "$$(mktemp -d)" ./...)
+	$(call foreach_module,go build -o /dev/null ./...)
 
 ## test: run tests with the race detector in every module
 test:
@@ -93,7 +96,7 @@ check-lint-rules:
 	@scripts/check-lint-rules.sh
 
 ## ci: the full check suite
-ci: fmt-check vet lint test generate-check llm-check check-recipes check-deps check-lint-rules tidy-check
+ci: fmt-check vet lint build test generate-check llm-check check-recipes check-deps check-lint-rules tidy-check
 
 ## help: list targets
 help:

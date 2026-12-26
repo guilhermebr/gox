@@ -30,6 +30,7 @@ Individual targets are also available (`make help` lists them):
 
 ```bash
 make fmt              # gofumpt + goimports via golangci-lint
+make build            # compile and link every module; writes no binaries
 make test             # tests with the race detector
 make test-integration # tests tagged `integration` (needs DATABASE_URL)
 make vet              # go vet
