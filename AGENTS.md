@@ -93,9 +93,9 @@ root version that is not fetchable yet:
    module. `make ci` runs under `go.work` and will pass either way, so it
    cannot tell you whether a tag works.
 
-Released so far: root at `v0.5.1`; `postgres` at `v0.3.0`; `web` at
-`v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/temporal`,
-`providers/posthog` at `v0.1.2`; `jobs`, `providers/s3` at `v0.1.3`;
+Released so far: root at `v0.6.0`; `postgres` at `v0.3.1`; `web` at
+`v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
+`v0.1.2`; `jobs`, `providers/s3`, `providers/temporal` at `v0.1.3`;
 `providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. The nested
 modules still require root `v0.2.2`. The rest (`providers/mailgun`, `providers/stripe`,
 `providers/supabase`) still carry `v0.0.0` and a local `replace`; they are
