@@ -10,7 +10,7 @@ define foreach_module
 	@for m in $(MODULES); do echo "==> $$m"; (cd $$m && $(1)) || exit 1; done
 endef
 
-.PHONY: all build test test-integration lint fmt fmt-check vet tidy tidy-check vulncheck check-deps check-lint-rules generate generate-check llm llm-check check-recipes check-published ci help
+.PHONY: all build test test-integration lint fmt fmt-check vet tidy tidy-check vulncheck check-deps check-lint-rules generate generate-check llm llm-check check-recipes check-published bench ci help
 
 TEMPL_VERSION := $(shell grep -E 'github.com/a-h/templ ' web/go.mod | awk '{print $$2}')
 TEMPL := go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION)
@@ -31,6 +31,16 @@ test:
 ## test-integration: run tests tagged `integration` (needs DATABASE_URL: a throwaway database the tests own)
 test-integration:
 	$(call foreach_module,go test ./... -race -count=1 -tags integration)
+
+## bench: run the HTTP and SSE benchmarks (BENCH, COUNT and BENCHTIME narrow or lengthen the run)
+# Not part of ci: timings from a shared runner are noise. docs/benchmarks.md
+# says how to compare two versions.
+BENCH ?= .
+COUNT ?= 10
+BENCHTIME ?= 1s
+bench:
+	@go version
+	@go test -run '^$$' -bench '$(BENCH)' -benchmem -benchtime $(BENCHTIME) -count $(COUNT) -timeout 0 . ./pkg/sse
 
 ## lint: run golangci-lint with the shared config in every module
 lint:

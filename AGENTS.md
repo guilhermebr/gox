@@ -24,6 +24,7 @@ examples/                          runnable examples, one module
 cmd/gox/                           CLI: `gox new` (scaffolder; template under internal/scaffold/_template), `gox migration` (next numbered SQL pair) and `gox docs` (llm.txt generator)
 docs/llm/                          fragments assembled into llm.txt
 docs/decisions/                    ADRs
+docs/benchmarks.md                 what the benchmarks measure and a baseline
 docs/recipes/                      copy-pasteable tasks (build-checked)
 ```
 
@@ -47,6 +48,7 @@ make generate        # templ generate for examples/web (CLI pinned to web/go.mod
 make llm             # regenerate llm.txt after any public API or config change
 make tidy            # go mod tidy in every module; CI fails when a go.mod or go.sum is not tidy
 make vulncheck       # govulncheck in every module; CI runs it on every PR and nightly
+make bench           # HTTP and SSE benchmarks; not part of CI, compare two versions with docs/benchmarks.md
 make check-published # build the released versions from the module proxy, outside the checkout; runs on tags and nightly, not on PRs
 ```
 
