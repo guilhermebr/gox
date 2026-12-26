@@ -103,13 +103,14 @@ that needs nothing new from the root keeps its requirement and is tagged alone:
    release tag and every night. A published tag never changes; fix a broken
    one with a new version.
 
-Released so far: root at `v0.7.0`; `postgres` at `v0.3.1`; `web` at
+Released so far: root at `v0.8.0`; `postgres` at `v0.4.0`; `web` at
 `v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
 `v0.1.2`; `jobs`, `providers/s3`, `providers/temporal` at `v0.1.3`;
-`providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. The nested
-modules still require root `v0.2.2`. The rest (`providers/mailgun`, `providers/stripe`,
-`providers/supabase`) still carry `v0.0.0` and a local `replace`; they are
-unreleased, and the first consumer to need one triggers the steps above.
+`providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. `postgres`
+requires root `v0.8.0`; the other nested modules still require root `v0.2.2`.
+The rest (`providers/mailgun`, `providers/stripe`, `providers/supabase`) still
+carry `v0.0.0` and a local `replace`; they are unreleased, and the first
+consumer to need one triggers the steps above.
 
 ## Never
 
