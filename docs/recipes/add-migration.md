@@ -59,3 +59,10 @@ and start from a baseline migration dumped from the existing schema.
 
 `gox migration add_status` writes the next numbered pair into `migrations/`
 (`-dir` for another directory).
+
+Two runs at the same time wait for each other and get different numbers. If
+one is killed halfway, it can leave `.gox-migration.lock` behind, and the next
+run stops after five seconds naming that file. To recover, make sure no other
+`gox migration` is running, delete the lock and the files of the interrupted
+run if the `.down.sql` is missing or empty, then run the command again. Do not
+commit the lock.
