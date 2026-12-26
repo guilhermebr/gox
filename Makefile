@@ -10,7 +10,7 @@ define foreach_module
 	@for m in $(MODULES); do echo "==> $$m"; (cd $$m && $(1)) || exit 1; done
 endef
 
-.PHONY: all build test test-integration lint fmt fmt-check vet tidy tidy-check vulncheck check-deps check-lint-rules generate generate-check llm llm-check check-recipes ci help
+.PHONY: all build test test-integration lint fmt fmt-check vet tidy tidy-check vulncheck check-deps check-lint-rules generate generate-check llm llm-check check-recipes check-published ci help
 
 TEMPL_VERSION := $(shell grep -E 'github.com/a-h/templ ' web/go.mod | awk '{print $$2}')
 TEMPL := go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION)
@@ -94,6 +94,11 @@ check-deps:
 ## check-lint-rules: prove the depguard dependency rules fire on a planted violation
 check-lint-rules:
 	@scripts/check-lint-rules.sh
+
+## check-published: build the released versions from the module proxy, outside this checkout (needs network and the tags)
+# Not part of ci: it checks what is already released, not the working tree.
+check-published:
+	@go run ./scripts/check-published
 
 ## ci: the full check suite
 ci: fmt-check vet lint build test generate-check llm-check check-recipes check-deps check-lint-rules tidy-check

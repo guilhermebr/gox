@@ -47,6 +47,7 @@ make generate        # templ generate for examples/web (CLI pinned to web/go.mod
 make llm             # regenerate llm.txt after any public API or config change
 make tidy            # go mod tidy in every module; CI fails when a go.mod or go.sum is not tidy
 make vulncheck       # govulncheck in every module; CI runs it on every PR and nightly
+make check-published # build the released versions from the module proxy, outside the checkout; runs on tags and nightly, not on PRs
 ```
 
 The scaffold template lives in `cmd/gox/internal/scaffold/_template/{base,postgres,web}`
@@ -83,7 +84,10 @@ them; keep it green.
 
 Modules are versioned independently and tagged `<module>/vX.Y.Z` (the root is
 plain `vX.Y.Z`). The order matters, because a nested module cannot reference a
-root version that is not fetchable yet:
+root version that is not fetchable yet. The root requires no other module of
+this repository and the nested modules require only the root, so the order is
+always the root first, then the nested modules in any order. A nested module
+that needs nothing new from the root keeps its requirement and is tagged alone:
 
 1. Tag and push the root: `git tag v0.2.0 && git push origin v0.2.0`.
 2. In each module to release, point it at that version
@@ -92,6 +96,12 @@ root version that is not fetchable yet:
 3. Prove it resolves outside the workspace: `GOWORK=off go build ./...` in the
    module. `make ci` runs under `go.work` and will pass either way, so it
    cannot tell you whether a tag works.
+4. After the tags are pushed, `make check-published` builds what users get:
+   each released module with only its own requirements, all of them together,
+   and the services `gox new` generates, from the module proxy and with no
+   `go.work` or `replace`. The "Published modules" workflow runs it on every
+   release tag and every night. A published tag never changes; fix a broken
+   one with a new version.
 
 Released so far: root at `v0.7.0`; `postgres` at `v0.3.1`; `web` at
 `v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
