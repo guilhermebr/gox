@@ -12,7 +12,8 @@ import (
 )
 
 // Run starts the app and blocks until SIGINT or SIGTERM, or until a
-// component fails fatally. It returns nil after a clean shutdown.
+// component fails fatally. It returns nil after a clean shutdown. Pending
+// telemetry is exported before it returns, also when startup fails.
 func (a *App) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -31,8 +32,13 @@ func (a *App) RunContext(ctx context.Context) error {
 		}
 	}
 
+	again := a.ran.Swap(true)
 	if err := a.manager.Start(ctx); err != nil {
 		a.log.Error("start failed", slog.String("error", err.Error()))
+		// A second call fails too, but the telemetry belongs to the first.
+		if !again {
+			a.flush()
+		}
 		return err
 	}
 	a.health.SetReady(true)
