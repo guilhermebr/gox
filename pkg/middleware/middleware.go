@@ -240,7 +240,7 @@ func Timeout(d time.Duration) Middleware {
 					tw.status = http.StatusOK
 				}
 				w.WriteHeader(tw.status)
-				_, _ = w.Write(tw.body)
+				tw.writeBody()
 			case <-ctx.Done():
 				tw.mu.Lock()
 				tw.timedOut = true
@@ -286,14 +286,22 @@ func writeReserver(w http.ResponseWriter, r *http.Request) func() {
 var errSwitchingProtocols = stderrors.New("middleware: a handler behind Timeout answered 101 Switching Protocols, " +
 	"which a buffered response cannot do: register the route with middleware.Streaming")
 
+// segmentSize is how much of a body timeoutWriter keeps in one growing slice
+// before it starts another. It is the size of the pieces io.Copy writes, and
+// bounds the memory a response holds beyond its body.
+const segmentSize = 32 << 10
+
 // timeoutWriter buffers a response so nothing reaches the client after the
 // deadline; modeled on net/http's TimeoutHandler.
 type timeoutWriter struct {
 	mu sync.Mutex
 	// w is the client's writer. A handler may reach it, to forward a 1xx,
 	// only while holding mu with timedOut false and no final status.
-	w        http.ResponseWriter
-	h        http.Header
+	w http.ResponseWriter
+	h http.Header
+	// sealed holds the full segments of the body and body the one being
+	// filled, which is the whole of it up to segmentSize.
+	sealed   [][]byte
 	body     []byte
 	status   int
 	timedOut bool
@@ -312,8 +320,28 @@ func (tw *timeoutWriter) Write(p []byte) (int, error) {
 	if tw.status == 0 {
 		tw.status = http.StatusOK
 	}
+	n := len(p)
+	if limit := max(cap(tw.body), segmentSize); len(tw.body) > 0 && len(tw.body)+len(p) > limit {
+		// Growing body would copy all of it again. Fill it and start another.
+		room := limit - len(tw.body)
+		tw.sealed = append(tw.sealed, append(tw.body, p[:room]...))
+		p = p[room:]
+		tw.body = make([]byte, 0, max(len(p), segmentSize))
+	}
 	tw.body = append(tw.body, p...)
-	return len(p), nil
+	return n, nil
+}
+
+// writeBody sends the buffered body to the client's writer. Every segment
+// but the last has at least segmentSize bytes, so the first write carries
+// what a content type is sniffed from. The caller holds mu.
+func (tw *timeoutWriter) writeBody() {
+	for _, segment := range tw.sealed {
+		if _, err := tw.w.Write(segment); err != nil {
+			return // the client is gone
+		}
+	}
+	_, _ = tw.w.Write(tw.body)
 }
 
 func (tw *timeoutWriter) WriteHeader(code int) {
