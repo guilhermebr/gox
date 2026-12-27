@@ -199,6 +199,8 @@ it got:
 - `llm.txt`: the complete reference for models, generated from source.
 - `docs/guide.md`: build a service end to end.
 - `docs/features.md`: write your own `Enable()`/`From()` package.
+- `docs/benchmarks.md`: what the middleware chain and the SSE hub cost, and
+  how to compare two versions.
 - `docs/recipes/`: one complete, build-checked example per task.
 - `AGENTS.md`: for agents working in this repository. Generated services
   get their own `AGENTS.md` and `CLAUDE.md` from the scaffold template.

@@ -26,7 +26,7 @@ import (
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func setArgs(t *testing.T, args ...string) {
+func setArgs(t testing.TB, args ...string) {
 	t.Helper()
 	old := os.Args
 	os.Args = append([]string{"svc"}, args...)
