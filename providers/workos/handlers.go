@@ -33,7 +33,7 @@ func Login(a *gox.App) http.HandlerFunc {
 			gox.Error(w, r, gox.WrapError(err, gox.CodeInternal, "could not start the sign-in"))
 			return
 		}
-		http.SetCookie(w, &http.Cookie{
+		http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is decided per request by f.secure
 			Name: f.stateCookie(), Value: st + "|" + localPath(r.URL.Query().Get("return_to")), Path: "/",
 			HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r), MaxAge: 600,
 		})
@@ -86,7 +86,10 @@ func Logout(a *gox.App) http.HandlerFunc {
 		if target == "" {
 			target = "/"
 		}
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		// target is "/" or the WorkOS logout URL the SDK builds; return_to
+		// travels inside it as a query value that WorkOS checks against the
+		// configured logout redirects.
+		http.Redirect(w, r, target, http.StatusSeeOther) //nolint:gosec // G710: see above
 	}
 }
 

@@ -83,7 +83,9 @@ func (m *manifest) handler() http.Handler {
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
 				}
-				http.ServeFileFS(w, r, m.fsys, name)
+				// name is cleaned, free of ".." and exists in m.fsys, an
+				// fs.FS that cannot be read outside its root by name.
+				http.ServeFileFS(w, r, m.fsys, name) //nolint:gosec // G703: see above
 				return
 			}
 		}

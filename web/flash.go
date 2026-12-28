@@ -20,7 +20,7 @@ const flashCookie = "flash"
 func AddFlash(w http.ResponseWriter, r *http.Request, kind, message string) {
 	flashes := append(readFlashes(r), Flash{Kind: kind, Message: message})
 	b, _ := json.Marshal(flashes)
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is decided per request by secureCookie
 		Name: flashCookie, Value: base64.RawURLEncoding.EncodeToString(b),
 		Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: featureFrom(r).secureCookie(r), MaxAge: 300,
 	})

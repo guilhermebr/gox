@@ -33,6 +33,7 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 - `pkg/*` → other `pkg/*`, stdlib, third-party; never the root or a feature.
 - `monetary`, `osrelease` → stdlib only.
 - depguard enforces this (`.golangci.yml`); `make check-lint-rules` proves the rules fire.
+- `gosec` checks what ships: tests are excluded, and the developer tools under `cmd/` and `scripts/` have the file path and permission rules off. A finding judged safe gets `//nolint:gosec // G123: reason` on its line; anything else is fixed.
 - `exhaustive` and `gochecksumtype` make a switch over an enum or a sealed interface name every case; the same proof covers them, for this repository and for the preset `gox new` writes.
 
 ## How to run checks
