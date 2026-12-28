@@ -1,10 +1,10 @@
-package postgres
+package pgmigrate
 
 import (
 	"testing"
 )
 
-func TestMigrationConnConfigAcceptsPoolParameters(t *testing.T) {
+func TestConnConfigAcceptsPoolParameters(t *testing.T) {
 	tests := []struct {
 		name, url string
 		wantTLS   bool
@@ -17,9 +17,9 @@ func TestMigrationConnConfigAcceptsPoolParameters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cc, err := migrationConnConfig(tt.url)
+			cc, err := connConfig(tt.url)
 			if err != nil {
-				t.Fatalf("migrationConnConfig: %v", err)
+				t.Fatalf("connConfig: %v", err)
 			}
 			if cc.Host != "db.example" || cc.Port != 5433 || cc.Database != "billing" || cc.User != "u" || cc.Password != "p" {
 				t.Errorf("config = %s@%s:%d/%s", cc.User, cc.Host, cc.Port, cc.Database)
@@ -36,10 +36,10 @@ func TestMigrationConnConfigAcceptsPoolParameters(t *testing.T) {
 	}
 }
 
-func TestMigrationConnConfigKeepsSessionParameters(t *testing.T) {
-	cc, err := migrationConnConfig("postgres://u:p@h/db?pool_max_conns=20&application_name=billing&search_path=app")
+func TestConnConfigKeepsSessionParameters(t *testing.T) {
+	cc, err := connConfig("postgres://u:p@h/db?pool_max_conns=20&application_name=billing&search_path=app")
 	if err != nil {
-		t.Fatalf("migrationConnConfig: %v", err)
+		t.Fatalf("connConfig: %v", err)
 	}
 	if cc.RuntimeParams["application_name"] != "billing" || cc.RuntimeParams["search_path"] != "app" || len(cc.RuntimeParams) != 2 {
 		t.Fatalf("session parameters = %v", cc.RuntimeParams)
