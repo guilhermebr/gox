@@ -32,6 +32,7 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 - feature packages → root + `pkg/*` + their own dependency; never each other.
 - `pkg/*` → other `pkg/*`, stdlib, third-party; never the root or a feature.
 - `monetary`, `osrelease` → stdlib only.
+- `pkg/errors`, `pkg/health`, `pkg/httpx`, `pkg/lifecycle`, `pkg/log` are supported without `gox.New` (ADR 0020): they import each other and the stdlib, never the root or OpenTelemetry, and their API is public on its own. `make check-deps` proves the imports.
 - depguard enforces this (`.golangci.yml`); `make check-lint-rules` proves the rules fire.
 - `exhaustive` and `gochecksumtype` make a switch over an enum or a sealed interface name every case; the same proof covers them, for this repository and for the preset `gox new` writes.
 
