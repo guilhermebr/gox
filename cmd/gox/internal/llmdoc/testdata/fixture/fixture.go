@@ -5,10 +5,10 @@ import "time"
 
 // Config is the FIXTURE section.
 type Config struct {
-	URL      string        `conf:"required,mask,help:where to connect"`
-	MaxConns int32         `conf:"default:10"`
-	Timeout  time.Duration `conf:"default:5s,help:per call"`
-	Legacy   string        `conf:"env:OLD_NAME,default:x"`
+	URL        string        `conf:"required,mask,help:where to connect"`
+	MaxConns   int32         `conf:"default:10"`
+	Timeout    time.Duration `conf:"default:5s,help:per call"`
+	Legacy     string        `conf:"env:OLD_NAME,default:x"`
 	HTTPClient struct {
 		Timeout time.Duration `conf:"default:30s"`
 	}
