@@ -98,6 +98,15 @@ func TestAnIdleKeyNeverHoldsMoreThanTheBurst(t *testing.T) {
 	deny(t, l, "a", 500*time.Millisecond)
 }
 
+func TestAWaitTooShortToMeasureIsNotARefusal(t *testing.T) {
+	c := newClock()
+	l := mustNew(t, 3, 1, ratelimit.WithClock(c.Now))
+	allow(t, l, "a")
+	c.Advance(333_333_333 * time.Nanosecond) // a third of a nanosecond short of a token
+	allow(t, l, "a")
+	deny(t, l, "a", time.Second/3)
+}
+
 func TestRateAndBurstAreIndependent(t *testing.T) {
 	for _, tc := range []struct {
 		rate  float64
