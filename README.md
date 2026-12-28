@@ -221,6 +221,9 @@ detection) are plain libraries with no framework dependency.
 
 See `CONTRIBUTING.md` and `AGENTS.md`. `make ci` is the bar.
 
+Report a security problem privately, as `SECURITY.md` describes, not in an
+issue.
+
 ## License
 
 MIT. See `LICENSE`.
