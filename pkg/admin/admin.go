@@ -73,12 +73,22 @@ func (s *Server) Handle(pattern string, h http.Handler) {
 }
 
 func versionHandler(info Info) http.Handler {
+	bi, _ := debug.ReadBuildInfo()
+	body := versionBody(info, runtime.Version(), bi)
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(body)
+	})
+}
+
+// versionBody is the JSON object /version answers with; bi may be nil.
+func versionBody(info Info, goVersion string, bi *debug.BuildInfo) map[string]string {
 	body := map[string]string{
 		"service": info.Service,
 		"version": info.Version,
-		"go":      runtime.Version(),
+		"go":      goVersion,
 	}
-	if bi, ok := debug.ReadBuildInfo(); ok {
+	if bi != nil {
 		for _, s := range bi.Settings {
 			switch s.Key {
 			case "vcs.revision":
@@ -90,8 +100,5 @@ func versionHandler(info Info) http.Handler {
 			}
 		}
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(body)
-	})
+	return body
 }
