@@ -38,7 +38,7 @@ make lint             # golangci-lint with the shared .golangci.yml
 make check-deps       # prove a root-only example links no feature dependency
 make check-lint-rules # prove the depguard rules and the exhaustiveness linters fire
 make vulncheck        # govulncheck
-make bench            # HTTP and SSE benchmarks; see docs/benchmarks.md
+make bench            # HTTP, SSE and rate limiter benchmarks; see docs/benchmarks.md
 make check-published  # build the released versions from the module proxy (needs network and the tags)
 make tidy             # go mod tidy in every module
 make tidy-check       # fail if any go.mod or go.sum is not tidy
