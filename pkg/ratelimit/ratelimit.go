@@ -84,9 +84,9 @@ func New(rate float64, burst int, opts ...Option) (*Limiter, error) {
 // Allow spends one token of key's bucket and reports true, or spends nothing
 // and reports false with how long until a token is back. A key seen for the
 // first time has a full bucket. A refusal always comes with a wait above
-// zero, good for a Retry-After header or a backoff. It is rounded down to
-// the nanosecond, so a call made exactly that much later can find the token
-// still a fraction of a nanosecond away.
+// zero, good for a Retry-After header or a backoff. The wait is rounded
+// down to the nanosecond; a call that finds the token less than a nanosecond
+// away passes without spending it.
 //
 // A clock that goes backwards gives no tokens and takes none; time counts
 // again from where it landed.
@@ -116,9 +116,10 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 	}
 	wait := time.Duration((1 - b.tokens) / l.rate * float64(time.Second))
 	if wait <= 0 {
-		// Less than a nanosecond short of a token: a refusal with nothing
-		// to wait for would be no answer, so count it as the token.
-		b.tokens = 0
+		// Less than a nanosecond short of a token. A refusal with nothing
+		// to wait for would be no answer, so the call passes; the bucket
+		// keeps its fraction and the next call, later by any measurable
+		// time, finds the token and spends it.
 		return true, 0
 	}
 	return false, wait

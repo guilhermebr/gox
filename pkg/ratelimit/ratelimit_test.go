@@ -104,6 +104,8 @@ func TestAWaitTooShortToMeasureIsNotARefusal(t *testing.T) {
 	allow(t, l, "a")
 	c.Advance(333_333_333 * time.Nanosecond) // a third of a nanosecond short of a token
 	allow(t, l, "a")
+	c.Advance(time.Nanosecond) // the token is there now, and this call spends it
+	allow(t, l, "a")
 	deny(t, l, "a", time.Second/3)
 }
 
