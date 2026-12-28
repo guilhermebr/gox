@@ -10,8 +10,10 @@ import (
 	"net/http/pprof"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"time"
 
+	"github.com/guilhermebr/gox/pkg/buildinfo"
 	"github.com/guilhermebr/gox/pkg/health"
 	"github.com/guilhermebr/gox/pkg/httpserver"
 )
@@ -82,23 +84,23 @@ func versionHandler(info Info) http.Handler {
 }
 
 // versionBody is the JSON object /version answers with; bi may be nil.
+// version is the service's own, as configured. The build's commit comes from
+// pkg/buildinfo, and commit, commit_time and modified are present whenever
+// it is known.
 func versionBody(info Info, goVersion string, bi *debug.BuildInfo) map[string]string {
 	body := map[string]string{
 		"service": info.Service,
 		"version": info.Version,
 		"go":      goVersion,
 	}
-	if bi != nil {
-		for _, s := range bi.Settings {
-			switch s.Key {
-			case "vcs.revision":
-				body["commit"] = s.Value
-			case "vcs.time":
-				body["commit_time"] = s.Value
-			case "vcs.modified":
-				body["modified"] = s.Value
-			}
-		}
+	build := buildinfo.From(bi, buildinfo.Info{})
+	if build.Commit == "" {
+		return body
 	}
+	body["commit"] = build.Commit
+	if build.Date != "" {
+		body["commit_time"] = build.Date
+	}
+	body["modified"] = strconv.FormatBool(build.Modified)
 	return body
 }

@@ -71,6 +71,14 @@ func TestVersionBodyContract(t *testing.T) {
 			want: map[string]string{"service": "shop", "version": "1.2.3", "go": "go1.27.5"},
 		},
 		{
+			// New with pkg/buildinfo: such a binary has no vcs settings,
+			// but its version names the commit.
+			name: "go install module@commit",
+			info: info,
+			bi:   buildWith("v1.4.1-0.20261220140311-4f9d0c1b7a2e"),
+			want: map[string]string{"service": "shop", "version": "1.2.3", "go": "go1.27.5", "commit": "4f9d0c1b7a2e", "commit_time": testVCSTime, "modified": "false"},
+		},
+		{
 			name: "no build information",
 			info: info,
 			bi:   nil,
