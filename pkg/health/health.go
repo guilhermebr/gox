@@ -1,6 +1,12 @@
 // Package health is a registry of named liveness and readiness checks with
 // JSON handlers for /healthz and /readyz.
 //
+// Each report comes in two forms. The full one carries the error of every
+// failed check and is for operators: serve it where only they can reach it.
+// The summary carries each check's status and no error text, because a
+// dependency's error names hosts, users and databases: serve that one where
+// anyone can ask.
+//
 // Liveness answers "should this process be restarted?" and runs its checks
 // always. Readiness answers "should this process receive traffic?" and is
 // gated: it fails until SetReady(true) is called after every component has
@@ -30,7 +36,8 @@ const (
 // DefaultTimeout bounds each check when no other value is set.
 const DefaultTimeout = 5 * time.Second
 
-// CheckResult is one check's outcome.
+// CheckResult is one check's outcome. Error is the failed check's error text
+// and is empty in a summary.
 type CheckResult struct {
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
@@ -40,6 +47,20 @@ type CheckResult struct {
 type Report struct {
 	Status string                 `json:"status"`
 	Checks map[string]CheckResult `json:"checks,omitempty"`
+}
+
+// Summary returns a copy of the report with every check's status and no
+// error text, safe to show to a caller who is not an operator.
+func (rep Report) Summary() Report {
+	sum := Report{Status: rep.Status}
+	if len(rep.Checks) == 0 {
+		return sum
+	}
+	sum.Checks = make(map[string]CheckResult, len(rep.Checks))
+	for name, c := range rep.Checks {
+		sum.Checks[name] = CheckResult{Status: c.Status}
+	}
+	return sum
 }
 
 // Option configures a Registry.
@@ -148,17 +169,37 @@ func (r *Registry) run(ctx context.Context, checks []namedCheck) Report {
 	return rep
 }
 
-// LivenessHandler serves the liveness report: 200 when ok, 503 otherwise.
+// LivenessHandler serves the full liveness report, error text included: 200
+// when ok, 503 otherwise. Mount it where only operators reach it, and
+// LivenessSummaryHandler everywhere else.
 func (r *Registry) LivenessHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		write(w, r.Healthy(req.Context()))
 	})
 }
 
-// ReadinessHandler serves the readiness report: 200 when ok, 503 otherwise.
+// ReadinessHandler serves the full readiness report, error text included:
+// 200 when ok, 503 otherwise. Mount it where only operators reach it, and
+// ReadinessSummaryHandler everywhere else.
 func (r *Registry) ReadinessHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		write(w, r.Ready(req.Context()))
+	})
+}
+
+// LivenessSummaryHandler serves the liveness report without error text:
+// 200 when ok, 503 otherwise.
+func (r *Registry) LivenessSummaryHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		write(w, r.Healthy(req.Context()).Summary())
+	})
+}
+
+// ReadinessSummaryHandler serves the readiness report without error text:
+// 200 when ok, 503 otherwise.
+func (r *Registry) ReadinessSummaryHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		write(w, r.Ready(req.Context()).Summary())
 	})
 }
 
