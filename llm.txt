@@ -550,6 +550,16 @@ func Put[T any](s *Set, column string, o Field[T])  // Put adds column to the se
 func PutKey[T any](m *Merge, key string, f Field[T])  // PutKey adds key to the merge when f was sent: a value is written, null removes the key from the document, missing leaves the key as it is.
 ```
 
+## API: buildinfo (version, commit and date of the running binary; standard library only)
+
+import "github.com/guilhermebr/gox/pkg/buildinfo"
+
+```go
+type Info struct{ Version string; Commit string; Date string; Modified bool }  // Info describes a build.
+func From(bi *debug.BuildInfo, stamped Info) Info  // From resolves an Info from the values stamped at link time and the build information the Go toolchain embeds; bi may be nil.
+func Read(stamped Info) Info  // Read resolves the running binary's Info: From with what debug.ReadBuildInfo returns.
+```
+
 ## API: monetary (money as integer minor units with a currency or arbitrary precision)
 
 import "github.com/guilhermebr/gox/monetary"
