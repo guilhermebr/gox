@@ -135,6 +135,7 @@ linters:
           list-mode: lax
           files:
             - "**/postgres/pgmigrate/**"
+            - "**/postgres/pgpool/**"
             - "**/postgres/internal/**"
           deny:
             - pkg: github.com/guilhermebr/gox$

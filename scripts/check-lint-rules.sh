@@ -9,11 +9,12 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture="$root/pkg/zz_depguard_probe"
 
-standalone="$root/postgres/pgmigrate/zz_depguard_probe"
+standalone=""
 probe=""
 
 cleanup() {
-	rm -rf "$fixture" "$standalone"
+	rm -rf "$fixture"
+	if [ -n "$standalone" ]; then rm -rf "$standalone"; fi
 	if [ -n "$probe" ]; then rm -f "$probe"; fi
 }
 trap cleanup EXIT
@@ -62,27 +63,25 @@ done
 
 # The standalone packages of the postgres module are used without the
 # framework, so one of them importing the root must fail lint too.
-if [ -e "$standalone" ]; then
-	echo "fixture dir $standalone already exists; refusing to overwrite" >&2
-	exit 2
-fi
-mkdir -p "$standalone"
-cat >"$standalone/probe.go" <<'EOF'
-// Package zz_depguard_probe is a temporary fixture planted by scripts/check-lint-rules.sh.
-package zz_depguard_probe
-
-import _ "github.com/guilhermebr/gox" // deliberate violation: a standalone package must not import the root
-EOF
-
-out=$(cd "$root/postgres" && golangci-lint run --config "$root/.golangci.yml" ./pgmigrate/zz_depguard_probe/... 2>&1 || true)
-rm -rf "$standalone"
-
-if ! grep -q "is not allowed from list 'postgres-standalone'" <<<"$out"; then
-	echo "FAIL: depguard did not flag postgres/pgmigrate importing the root package. Output:" >&2
-	echo "$out" >&2
-	exit 1
-fi
-echo "ok: depguard postgres-standalone rule fires on a postgres/pgmigrate -> root import"
+for pkg in pgmigrate pgpool; do
+	standalone="$root/postgres/$pkg/zz_depguard_probe"
+	if [ -e "$standalone" ]; then
+		echo "fixture dir $standalone already exists; refusing to overwrite" >&2
+		standalone=""
+		exit 2
+	fi
+	mkdir -p "$standalone"
+	printf '// Package zz_depguard_probe is a temporary fixture planted by scripts/check-lint-rules.sh.\npackage zz_depguard_probe\n\nimport _ "github.com/guilhermebr/gox" // deliberate violation: a standalone package must not import the root\n' >"$standalone/probe.go"
+	out=$(cd "$root/postgres" && golangci-lint run --config "$root/.golangci.yml" "./$pkg/zz_depguard_probe/..." 2>&1 || true)
+	rm -rf "$standalone"
+	standalone=""
+	if ! grep -q "is not allowed from list 'postgres-standalone'" <<<"$out"; then
+		echo "FAIL: depguard did not flag postgres/$pkg importing the root package. Output:" >&2
+		echo "$out" >&2
+		exit 1
+	fi
+	echo "ok: depguard postgres-standalone rule fires on a postgres/$pkg -> root import"
+done
 
 # The same for the exhaustiveness linters, against this repository's config
 # and the preset `gox new` gives every service: a switch that misses an enum

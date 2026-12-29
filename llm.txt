@@ -449,6 +449,20 @@ func WithTable(name string) Option  // WithTable stores the applied versions in 
 func Up(ctx context.Context, url string, fsys fs.FS, opts ...Option) error  // Up applies every pending up migration in fsys to the database at url and returns nil when there is nothing left to apply.
 ```
 
+## API: pgpool (a pinged pgx pool without gox.New)
+
+import "github.com/guilhermebr/gox/postgres/pgpool"
+
+```go
+const DefaultPingTimeout  // DefaultPingTimeout is how long Open and OpenConfig wait for the first ping unless WithPingTimeout says otherwise.
+type Option func(*options)  // Option configures Open and OpenConfig.
+func WithPingTimeout(d time.Duration) Option  // WithPingTimeout bounds the first ping, connecting included, in place of DefaultPingTimeout.
+func WithTracer(t pgx.QueryTracer) Option  // WithTracer traces every query of the pool with t, replacing the tracer of the configuration.
+func Open(ctx context.Context, url string, opts ...Option) (*pgxpool.Pool, error)  // Open parses url, builds the pool and pings the server.
+func OpenConfig(ctx context.Context, cfg *pgxpool.Config, opts ...Option) (*pgxpool.Pool, error)  // OpenConfig builds the pool from cfg, which comes from ParseConfig or pgxpool.ParseConfig, and pings the server.
+func ParseConfig(url string) (*pgxpool.Config, error)  // ParseConfig reads url as pgxpool.ParseConfig does, pool parameters included, for a program that changes the configuration before OpenConfig.
+```
+
 ## API: jobs
 
 import "github.com/guilhermebr/gox/jobs"

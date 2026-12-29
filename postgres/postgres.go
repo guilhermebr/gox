@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/guilhermebr/gox/postgres/internal/connerr"
+	"github.com/guilhermebr/gox/postgres/internal/pool"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -128,10 +129,8 @@ func (c *component) Start(ctx context.Context) error {
 }
 
 func (c *component) start(ctx context.Context) error {
-	pingCtx, cancel := context.WithTimeout(ctx, c.cfg.ConnectTimeout)
-	defer cancel()
-	if err := c.pool.Ping(pingCtx); err != nil {
-		return fmt.Errorf("postgres: ping: %w", connerr.Connect("POSTGRES_URL", c.pool.Config().ConnConfig, err))
+	if err := pool.Ping(ctx, c.pool, c.cfg.ConnectTimeout, "POSTGRES_URL"); err != nil {
+		return err
 	}
 	c.log.Info("postgres connected", slog.String("database", c.pool.Config().ConnConfig.Database))
 	if c.migrations != nil {
@@ -152,24 +151,9 @@ func (c *component) Discard(context.Context) error {
 	return nil
 }
 
-// abandonWait bounds how long a failed startup waits for the pool to close.
-const abandonWait = time.Second
-
-// abandon closes the pool after a failed startup. Close refuses new work at
-// once, then waits for pending dials (up to the connect timeout) and for
-// connections the service still holds, which may be forever. The wait goes
-// on in the background so that it cannot hide the startup error.
-func (c *component) abandon() {
-	closed := make(chan struct{})
-	go func() {
-		defer close(closed)
-		c.pool.Close()
-	}()
-	select {
-	case <-closed:
-	case <-time.After(abandonWait):
-	}
-}
+// abandon closes the pool after a failed startup without letting the wait
+// hide the startup error.
+func (c *component) abandon() { pool.Abandon(c.pool) }
 
 func (c *component) Stop(context.Context) error {
 	if c.metrics != nil {
