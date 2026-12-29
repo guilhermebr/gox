@@ -453,3 +453,79 @@ func TestShutdownWhenASecondServerFailsToStartUnwindsTheFirst(t *testing.T) {
 		}
 	})
 }
+
+// detachedWorker is a fakeWorker whose Stop returns at once and leaves the
+// winding down to Run, as a component does when canceling the Run context is
+// all its shutdown needs.
+type detachedWorker struct{ *fakeWorker }
+
+func (w detachedWorker) Stop(context.Context) error {
+	w.tr.add("stop worker")
+	return nil
+}
+
+func TestShutdownWaitsForRunBeforeStoppingWhatItUses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := &trace{}
+		pool := &sharedResource{tr: tr}
+		worker := newFakeWorker(tr, pool)
+		worker.finish = 3 * time.Second
+		m := lifecycle.NewManager(lifecycle.WithLogger(quietLogger()))
+		m.Add(stageResources, pool)
+		m.Add(stageWorkers, detachedWorker{worker})
+		if err := m.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		time.Sleep(time.Minute)
+		began := time.Now()
+
+		if err := m.Stop(t.Context()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+
+		want := []string{"stop worker", "worker finished", "stop pool"}
+		if got := tr.only("stop", "worker finished"); !slices.Equal(got, want) {
+			t.Errorf("got %v; want %v: the pool must outlive the worker's Run", got, want)
+		}
+		if misuse := pool.usedWhileClosed(); len(misuse) != 0 {
+			t.Errorf("the pool was used while closed by: %v", misuse)
+		}
+		if took := time.Since(began); took != 3*time.Second {
+			t.Errorf("Stop took %v; want the 3s the worker needed to finish", took)
+		}
+	})
+}
+
+func TestShutdownDoesNotWaitForeverForARunThatIgnoresCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := &trace{}
+		pool := &sharedResource{tr: tr}
+		release := make(chan struct{})
+		stubborn := &runner{recorder: (&harness{}).comp("stubborn")}
+		stubborn.run = func(context.Context) error {
+			<-release // never looks at its context
+			return nil
+		}
+		m := lifecycle.NewManager(lifecycle.WithLogger(quietLogger()), lifecycle.WithStopTimeout(10*time.Second))
+		m.Add(stageResources, pool)
+		m.Add(stageWorkers, stubborn)
+		if err := m.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		began := time.Now()
+
+		err := m.Stop(t.Context())
+
+		if want := "lifecycle: stubborn: Run did not return within 10s after Stop"; err == nil || err.Error() != want {
+			t.Errorf("Stop returned %v; want %q", err, want)
+		}
+		if took := time.Since(began); took != 10*time.Second {
+			t.Errorf("Stop took %v; want the 10s of the stop timeout", took)
+		}
+		// Giving up on the worker is not a reason to leave the pool open.
+		if got := tr.only("stop pool"); len(got) != 1 {
+			t.Errorf("the pool was stopped %d times; want once", len(got))
+		}
+		close(release)
+	})
+}

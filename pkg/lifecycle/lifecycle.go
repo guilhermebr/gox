@@ -94,13 +94,7 @@ type Manager struct {
 	runCtx    context.Context
 	runCancel context.CancelFunc
 	fatal     chan error
-	runners   []runnerHandle
-}
-
-// runnerHandle tracks one Runner goroutine so Stop can wait for it by name.
-type runnerHandle struct {
-	name string
-	done chan struct{}
+	runners   map[int]chan struct{} // by entry.seq: closed when that component's Run returns
 }
 
 type state int
@@ -195,7 +189,7 @@ func (m *Manager) Start(ctx context.Context) error {
 			slog.String("component", e.comp.Name()),
 			slog.Duration("duration", time.Since(began)))
 		if r, ok := e.comp.(Runner); ok {
-			m.launch(e.comp.Name(), r)
+			m.launch(e, r)
 		}
 	}
 	return nil
@@ -242,13 +236,17 @@ func (m *Manager) discard(ctx context.Context, entries []entry) error {
 	return errors.Join(errs...)
 }
 
-func (m *Manager) launch(name string, r Runner) {
-	h := runnerHandle{name: name, done: make(chan struct{})}
+func (m *Manager) launch(e entry, r Runner) {
+	name := e.comp.Name()
+	done := make(chan struct{})
 	m.mu.Lock()
-	m.runners = append(m.runners, h)
+	if m.runners == nil {
+		m.runners = make(map[int]chan struct{})
+	}
+	m.runners[e.seq] = done
 	m.mu.Unlock()
 	go func() {
-		defer close(h.done)
+		defer close(done)
 		err := r.Run(m.runCtx)
 		if err == nil || (m.runCtx.Err() != nil && errors.Is(err, context.Canceled)) {
 			return
@@ -276,6 +274,13 @@ func (m *Manager) Wait(ctx context.Context) error {
 
 // Stop stops the started components in reverse order. Each Stop call gets its
 // own timeout; errors are collected and joined. Stop is idempotent.
+//
+// The context every Run received is canceled first, so all of them begin to
+// wind down at once. Then, one component at a time, Stop is called and the
+// Manager waits for that component's Run to return before it moves on, so a
+// component is never stopped while a Run started after it is still going. A
+// Run that does not return within the stop timeout is reported and left
+// behind.
 func (m *Manager) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	if m.state == stateStopped {
@@ -307,23 +312,29 @@ func (m *Manager) Stop(ctx context.Context) error {
 				slog.String("error", err.Error()),
 				slog.Duration("duration", time.Since(began)))
 			errs = append(errs, fmt.Errorf("lifecycle: stop %s: %w", c.Name(), err))
+		} else {
+			m.log.Info("component stopped",
+				slog.String("component", c.Name()),
+				slog.Duration("duration", time.Since(began)))
+		}
+		// A Runner must return once its component is stopped (an http.Server's
+		// Serve returns after Shutdown, for example). What started before this
+		// component may be in use until then, so wait here and not after the
+		// last Stop, but never forever: a Run that ignores cancellation is
+		// reported, not waited on.
+		done, ok := runners[e.seq]
+		if !ok {
 			continue
 		}
-		m.log.Info("component stopped",
-			slog.String("component", c.Name()),
-			slog.Duration("duration", time.Since(began)))
-	}
-	// A Runner must return once its component is stopped (an http.Server's
-	// Serve returns after Shutdown, for example). Wait for each one, but never
-	// forever: a runner that ignores cancellation is reported, not waited on.
-	for _, h := range slices.Backward(runners) {
+		wait := time.NewTimer(m.stopTimeout)
 		select {
-		case <-h.done:
-		case <-time.After(m.stopTimeout):
-			errs = append(errs, fmt.Errorf("lifecycle: %s: Run did not return within %v after Stop", h.name, m.stopTimeout))
+		case <-done:
+		case <-wait.C:
+			errs = append(errs, fmt.Errorf("lifecycle: %s: Run did not return within %v after Stop", c.Name(), m.stopTimeout))
 		case <-ctx.Done():
-			errs = append(errs, fmt.Errorf("lifecycle: %s: %w", h.name, ctx.Err()))
+			errs = append(errs, fmt.Errorf("lifecycle: %s: %w", c.Name(), ctx.Err()))
 		}
+		wait.Stop()
 	}
 	return errors.Join(errs...)
 }
