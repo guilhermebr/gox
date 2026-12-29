@@ -14,10 +14,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes the run in progress; runs on main
-# always finish, so every commit there has a result.
+# A newer push to a pull request supersedes the run in progress. A push to
+# main is a group of its own, by commit: in one group per branch, a third
+# commit arriving while the first was still running canceled the run of the
+# second, which was waiting, and that commit never had a result.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
