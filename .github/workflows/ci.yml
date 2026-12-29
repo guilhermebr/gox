@@ -65,7 +65,9 @@ jobs:
       # once, by the job that finishes first, which is vulncheck: it has the
       # modules but no race-instrumented packages, and each run compiled all
       # the dependencies again. The two jobs that run the tests with -race
-      # keep an entry of their own instead.
+      # keep an entry of their own instead, one each: the job is part of the
+      # key, because they do not compile the same packages and an entry is
+      # only ever written by one job.
       - uses: actions/setup-go@v7
         id: go
         with:
@@ -78,7 +80,7 @@ jobs:
           path: |
             ${{ steps.go.outputs.GOMODCACHE }}
             ${{ steps.go.outputs.GOCACHE }}
-          key: race-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
+          key: race-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
 
       - run: make test
 
@@ -135,7 +137,7 @@ jobs:
           path: |
             ${{ steps.go.outputs.GOMODCACHE }}
             ${{ steps.go.outputs.GOCACHE }}
-          key: race-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
+          key: race-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
 
       - run: make test-integration
 
