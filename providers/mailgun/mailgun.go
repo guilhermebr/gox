@@ -198,7 +198,7 @@ type Inbound struct {
 // attachments.
 func ParseInbound(a *gox.App, r *http.Request) (*Inbound, error) {
 	f := gox.MustValue[*feature](a, featureKey{}, "mailgun.ParseInbound", "mailgun.Enable()")
-	if err := r.ParseMultipartForm(8 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+	if err := r.ParseMultipartForm(8 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) { //nolint:gosec // G120: the service's body limit (HTTP_MAX_BODY_BYTES) bounds the form
 		return nil, gox.WrapError(err, gox.CodeInvalidArgument, "could not read the inbound message")
 	}
 	if err := r.ParseForm(); err != nil {
