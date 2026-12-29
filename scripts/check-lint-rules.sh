@@ -40,7 +40,7 @@ fi
 echo "ok: depguard pkg rule fires on a pkg/* -> root import"
 
 # The stdlib-only pkg/* packages must not import even another pkg/* package.
-for pkg in buildinfo; do
+for pkg in buildinfo ratelimit; do
 	probe="$root/pkg/$pkg/zz_depguard_probe.go"
 	if [ -e "$probe" ]; then
 		echo "fixture file $probe already exists; refusing to overwrite" >&2

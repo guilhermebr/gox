@@ -10,6 +10,12 @@ import (
 
 // Config is the POSTGRES config section: BILLING_POSTGRES_URL and friends
 // under a service prefixed BILLING.
+//
+// A pool setting written in the URL (pool_max_conns, pool_min_conns,
+// pool_max_conn_lifetime, pool_max_conn_lifetime_jitter,
+// pool_max_conn_idle_time, pool_health_check_period, connect_timeout) is
+// accepted and then replaced by the field for it, default included: size
+// the pool with the fields.
 type Config struct {
 	URL               string        `conf:"required,mask,help:postgres://user:pass@host:5432/db?sslmode=require"`
 	MaxConns          int32         `conf:"default:10"`

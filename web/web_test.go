@@ -518,3 +518,40 @@ func TestCSRFReadsTheFieldOfMultipartForms(t *testing.T) {
 		t.Fatalf("multipart with the token = %d %q; the handler must still read the file and fields", code, body)
 	}
 }
+
+func TestTheFlashCookieIsClearedWithTheAttributesItWasSetWith(t *testing.T) {
+	c, base := run(t, nil, func(a *gox.App) {
+		a.HandleFunc("GET /add", func(w http.ResponseWriter, r *http.Request) {
+			web.AddFlash(w, r, "success", "saved")
+		})
+		a.HandleFunc("GET /show", func(w http.ResponseWriter, r *http.Request) {
+			_ = web.Partial(w, r, text(web.PageFrom(r).Flashes[0].Message))
+		})
+	})
+	flash := func(resp *http.Response) *http.Cookie {
+		for _, ck := range resp.Cookies() {
+			if ck.Name == "flash" {
+				return ck
+			}
+		}
+		return nil
+	}
+
+	resp, _ := get(t, c, base+"/add", "X-Forwarded-Proto", "https")
+	set := flash(resp)
+	if set == nil || set.MaxAge <= 0 || !set.Secure || !set.HttpOnly || set.SameSite != http.SameSiteLaxMode || set.Path != "/" {
+		t.Fatalf("flash cookie set = %+v", set)
+	}
+
+	resp, body := get(t, c, base+"/show", "X-Forwarded-Proto", "https", "Cookie", "flash="+set.Value)
+	if body != "saved" {
+		t.Fatalf("/show = %q", body)
+	}
+	cleared := flash(resp)
+	if cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("showing the flash must delete its cookie, got %+v", cleared)
+	}
+	if cleared.Secure != set.Secure || cleared.HttpOnly != set.HttpOnly || cleared.SameSite != set.SameSite || cleared.Path != set.Path {
+		t.Fatalf("flash cookie deleted with other attributes than it was set with:\n set     %q\n deleted %q", set.String(), cleared.String())
+	}
+}

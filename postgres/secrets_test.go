@@ -103,6 +103,11 @@ func TestParseErrorsOmitTheConnectionString(t *testing.T) {
 	t.Run("Migrate", func(t *testing.T) {
 		assertNoSecret(t, postgres.Migrate(t.Context(), base+"?sslmode=bogus", oneMigration))
 		assertNoSecret(t, postgres.Migrate(t.Context(), "mysql://u:"+marker+"@h/db", oneMigration))
+		err := postgres.Migrate(t.Context(), base+"?pool_max_conns=many", oneMigration)
+		assertNoSecret(t, err)
+		if !strings.Contains(err.Error(), "parse the database URL") {
+			t.Errorf("err %q does not say the URL could not be parsed", err)
+		}
 	})
 	t.Run("legacy New", func(t *testing.T) {
 		t.Setenv("DB_DATABASE_USER", "u")
@@ -176,6 +181,18 @@ func TestConnectErrorsOmitThePasswordFromErrorsAndLogs(t *testing.T) {
 				t.Errorf("logs leak the password:\n%s", logs.String())
 			}
 		})
+	}
+}
+
+func TestMigrateReportsAnUnreachableServerWithPoolParametersInTheURL(t *testing.T) {
+	addr := "127.0.0.1:" + refusedPort(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := postgres.Migrate(ctx, "postgres://u:"+marker+"@"+addr+"/db?pool_max_conns=3&pool_max_conn_idle_time=30s", oneMigration)
+	assertNoSecret(t, err)
+	var op *net.OpError
+	if !errors.As(err, &op) || !strings.Contains(err.Error(), addr) {
+		t.Fatalf("Migrate = %v, want the dial error for %s", err, addr)
 	}
 }
 
