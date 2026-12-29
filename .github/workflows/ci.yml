@@ -46,15 +46,21 @@ jobs:
 
       - run: make fmt-check vet lint check-lint-rules
 
+  # The oldest Go the modules accept (the `go` line of every go.mod) and the
+  # current release. The other jobs run once, on the oldest.
   test:
-    name: test
+    name: test (go ${{ matrix.go-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # a failure on one version says nothing about the other
+      matrix:
+        go-version: ["1.26.x", "stable"]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version: ${{ matrix.go-version }}
           check-latest: true
           cache-dependency-path: "**/go.sum"
 

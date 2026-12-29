@@ -22,9 +22,10 @@ plumbing.
 1. **The common path is one import.** A plain HTTP service imports only
    `github.com/guilhermebr/gox`. Lifecycle, config, logging, tracing, metrics,
    health, the admin server and the HTTP server live in the root.
-2. **Heavy integrations are opt-in by import.** Postgres, JWT, Supabase and
-   server-rendered HTML are subpackages with an `Enable()` option and a
-   `From(app)` accessor. A service that does not import `gox/postgres` never
+2. **Heavy integrations are opt-in by import.** Postgres, background jobs,
+   JWT, OpenAPI, server-rendered HTML and the clients under `providers/` are
+   separate modules, each with an `Enable()` option and, where it has a value
+   to hand back, a `From(app)` accessor. A service that does not import `gox/postgres` never
    compiles pgx. CI proves it on every build.
 
 ## A JSON API, one import
@@ -149,11 +150,15 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
 - `a.Mux()` is the plain `*http.ServeMux`; `a.Handler()` is that mux behind
   the whole middleware chain, for tests that need no port.
 - `pkg/*` is importable: `pkg/lifecycle`, `pkg/config`, `pkg/log`,
-  `pkg/errors`, `pkg/health`, `pkg/middleware`, `pkg/httpx`,
-  `pkg/httpserver`, `pkg/httpclient`, `pkg/otel`. Services rarely need them.
-- `pkg/opt` is the one a service does import: `opt.Field[T]` tells "not
-  sent", "null" and a value apart in a PATCH body, and `opt.Set` builds the
-  UPDATE from what was sent (`docs/recipes/patch-a-record.md`).
+  `pkg/errors`, `pkg/health`, `pkg/admin`, `pkg/middleware`, `pkg/httpx`,
+  `pkg/httpserver`, `pkg/httpclient`, `pkg/otel`, `pkg/sse`. Services rarely
+  need them: the root re-exports what a service uses.
+- Four `pkg/*` packages are the ones a service does import. `pkg/opt`:
+  `opt.Field[T]` tells "not sent", "null" and a value apart in a PATCH body,
+  and `opt.Set` builds the UPDATE from what was sent
+  (`docs/recipes/patch-a-record.md`). `pkg/storage` and `pkg/mail`: the
+  `Bucket`, `Message` and `Sender` types every storage or mail provider
+  shares. `pkg/i18n`: server-side translations.
 
 ## Using the packages without the framework
 
@@ -240,6 +245,9 @@ detection) are plain libraries with no framework dependency.
 ## Contributing
 
 See `CONTRIBUTING.md` and `AGENTS.md`. `make ci` is the bar.
+
+Report a security problem privately, as `SECURITY.md` describes, not in an
+issue.
 
 ## License
 
