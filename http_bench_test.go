@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/guilhermebr/gox"
+	"github.com/guilhermebr/gox/pkg/httpserver"
 	"github.com/guilhermebr/gox/pkg/log"
 )
 
@@ -60,6 +61,16 @@ type benchTarget struct {
 // request timeout.
 func benchTargets(b *testing.B, handler http.HandlerFunc) []benchTarget {
 	b.Helper()
+	a := benchApp(b)
+	a.HandleFunc("GET /bench", handler)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /bench", handler)
+	return []benchTarget{{"chain=off", mux}, {"chain=on", a.Handler()}}
+}
+
+// benchApp is an app with the default chain that logs to io.Discard.
+func benchApp(b *testing.B) *gox.App {
+	b.Helper()
 	setArgs(b)
 	logger, err := log.New(log.Config{Level: "info", Format: "json"}, log.WithWriter(io.Discard))
 	if err != nil {
@@ -69,18 +80,19 @@ func benchTargets(b *testing.B, handler http.HandlerFunc) []benchTarget {
 	if err != nil {
 		b.Fatal(err)
 	}
-	a.HandleFunc("GET /bench", handler)
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /bench", handler)
-	return []benchTarget{{"chain=off", mux}, {"chain=on", a.Handler()}}
+	return a
 }
 
 // benchRequest returns the request net/http would hand to the chain: the
 // server is in its context, so Timeout tracks the write deadline.
 func benchRequest() *http.Request {
+	return benchRequestFor(http.MethodGet, "/bench")
+}
+
+func benchRequestFor(method, path string) *http.Request {
 	srv := &http.Server{WriteTimeout: 30 * time.Second, ReadHeaderTimeout: 10 * time.Second}
 	ctx := context.WithValue(context.Background(), http.ServerContextKey, srv)
-	return httptest.NewRequest(http.MethodGet, "/bench", nil).WithContext(ctx)
+	return httptest.NewRequest(method, path, nil).WithContext(ctx)
 }
 
 // serveParallel serves the request from GOMAXPROCS goroutines and fails if a
@@ -125,6 +137,52 @@ func BenchmarkHTTPChain(b *testing.B) {
 		for _, target := range benchTargets(b, c.handler) {
 			b.Run("handler="+c.name+"/"+target.name, func(b *testing.B) {
 				serveParallel(b, target.handler, c.want)
+			})
+		}
+	}
+}
+
+// BenchmarkHTTPUnmatched is the cost of a request no route answers, which is
+// what a scanner sends: a 404 for an unknown path and a 405 for a known path
+// with the wrong method. "mux" is a plain ServeMux, which answers in plain
+// text and is the floor net/http sets; "envelope" adds httpserver.Handler,
+// which renders the error envelope; "chain=on" is the default chain.
+func BenchmarkHTTPUnmatched(b *testing.B) {
+	routes := []string{
+		"GET /inboxes", "POST /inboxes", "GET /inboxes/{id}", "DELETE /inboxes/{id}",
+		"GET /inboxes/{id}/emails", "GET /inboxes/{id}/emails/{email}", "GET /webhooks", "POST /webhooks",
+	}
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+	a := benchApp(b)
+	mux := http.NewServeMux()
+	for _, route := range routes {
+		a.HandleFunc(route, ok)
+		mux.HandleFunc(route, ok)
+	}
+	targets := []benchTarget{{"mux", mux}, {"envelope", httpserver.Handler(mux)}, {"chain=on", a.Handler()}}
+	requests := []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/inboxes/42/attachments/7", http.StatusNotFound},
+		{http.MethodPut, "/inboxes/42/emails/7", http.StatusMethodNotAllowed},
+	}
+	for _, req := range requests {
+		for _, target := range targets {
+			b.Run(fmt.Sprintf("status=%d/%s", req.status, target.name), func(b *testing.B) {
+				b.ReportAllocs()
+				b.RunParallel(func(pb *testing.PB) {
+					r := benchRequestFor(req.method, req.path)
+					w := &benchWriter{h: make(http.Header)}
+					for pb.Next() {
+						w.reset()
+						target.handler.ServeHTTP(w, r)
+						if w.status != req.status {
+							b.Errorf("status = %d, want %d", w.status, req.status)
+							return
+						}
+					}
+				})
 			})
 		}
 	}

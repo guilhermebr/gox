@@ -40,6 +40,7 @@ writer that discards them: connections, the kernel and TLS are left out.
 | `HTTPChain` | An empty 200 and a 43-byte JSON body, on a plain `ServeMux` (`chain=off`) and behind the default chain (`chain=on`). |
 | `HTTPResponse` | Bodies of 1 KiB, 100 KiB and 1 MiB with the request timeout on, which buffers them; written in one call or in 32 KiB pieces, as `io.Copy` does. |
 | `HTTPBufferedMemory` | Live heap per response while 100 responses are written and not yet sent. |
+| `HTTPUnmatched` | A 404 for an unknown path and a 405 for a known path with the wrong method, against eight routes: on a plain `ServeMux` (`mux`), which answers in plain text, behind `httpserver.Handler` (`envelope`), which renders the error envelope, and behind the default chain (`chain=on`). |
 | `Publish` | One `Publish` with 100, 1,000 and 10,000 subscribers; one exact topic, one template or 32 exact topics each; 1%, 10% or 100% of them interested. Queueing only. |
 | `Deliver` | From `Publish` until every one of 100, 1,000 or 10,000 open streams has written the event. |
 | `Replay` | One reconnect against a full history of 1,000 updates, by how many it missed and what share of them it subscribes to. `missed=unknown` is an ID no longer in the history. |
@@ -51,7 +52,7 @@ writer that discards them: connections, the kernel and TLS are left out.
 | `AllowIdleKeys` | One busy key while a million keys that went idle together are dropped, two per call. |
 
 The chain writes its JSON access log to `io.Discard` and collects metrics;
-traces are not exported. `HTTPChain` and `HTTPResponse` run `GOMAXPROCS`
+traces are not exported. `HTTPChain`, `HTTPResponse` and `HTTPUnmatched` run `GOMAXPROCS`
 requests at a time, so their `ns/op` is elapsed time divided by requests,
 not the latency of one. With `chain=off` nothing copies the body, so read
 those rows as the harness's own cost.
