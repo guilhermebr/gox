@@ -7,7 +7,7 @@
 #   pkg/*               -> other pkg/*, stdlib, third-party; never root or features
 #   feature packages    -> root, pkg/*, their own deps; never other features or shims
 #   monetary, osrelease -> stdlib only
-#   pkg/ratelimit       -> stdlib only
+#   pkg/buildinfo, pkg/ratelimit -> stdlib only
 version: "2"
 
 run:
@@ -219,9 +219,11 @@ linters:
         pkg-stdlib-only:
           list-mode: strict
           files:
+            - "**/pkg/buildinfo/**"
             - "**/pkg/ratelimit/**"
           allow:
             - $gostd
+            - github.com/guilhermebr/gox/pkg/buildinfo$ # its own external tests
             - github.com/guilhermebr/gox/pkg/ratelimit$ # its own external tests
   exclusions:
     generated: lax

@@ -564,6 +564,16 @@ func WithClock(now func() time.Time) Option  // WithClock replaces time.Now as t
 func Per(n int, d time.Duration) float64  // Per is the rate of n events every d, in the tokens per second New takes: Per(30, time.Minute) is 0.5.
 ```
 
+## API: buildinfo (version, commit and date of the running binary; standard library only)
+
+import "github.com/guilhermebr/gox/pkg/buildinfo"
+
+```go
+type Info struct{ Version string; Commit string; Date string; Modified bool }  // Info describes a build.
+func From(bi *debug.BuildInfo, stamped Info) Info  // From resolves an Info from the values stamped at link time and the build information the Go toolchain embeds; bi may be nil.
+func Read(stamped Info) Info  // Read resolves the running binary's Info: From with what debug.ReadBuildInfo returns.
+```
+
 ## API: monetary (money as integer minor units with a currency or arbitrary precision)
 
 import "github.com/guilhermebr/gox/monetary"
