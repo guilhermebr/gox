@@ -2,6 +2,15 @@
 
 Versions are the `providers/workos/vX.Y.Z` tags.
 
+## Unreleased
+
+### Fixed
+
+- `Callback` deletes the state cookie with the attributes `Login` set it
+  with (`Secure`, `HttpOnly`, `SameSite`). With a `__Host-` or `__Secure-`
+  cookie name a browser ignored the deletion, and the cookie stayed until it
+  expired.
+
 ## v0.1.6
 
 ### Added

@@ -9,7 +9,8 @@ and `llm.txt`.
 
 An opinionated Go service framework: a root package that is the one import
 for a plain HTTP service, plus feature packages opted in by import
-(`postgres`, `jwt`, `supabase`, `web`). Read `docs/guide.md` for the
+(`postgres`, `jobs`, `jwt`, `openapi`, `web` and the clients under
+`providers/`). Read `docs/guide.md` for the
 design, `docs/features.md` for how feature packages plug in, and
 `docs/decisions/` for why each choice was made.
 
@@ -109,10 +110,10 @@ Released so far: root at `v0.8.0`; `postgres` at `v0.4.0`; `web` at
 `v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
 `v0.1.2`; `jobs`, `providers/s3`, `providers/temporal` at `v0.1.3`;
 `providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. `postgres`
-requires root `v0.8.0`; the other nested modules still require root `v0.2.2`.
-The rest (`providers/mailgun`, `providers/stripe`, `providers/supabase`) still
-carry `v0.0.0` and a local `replace`; they are unreleased, and the first
-consumer to need one triggers the steps above.
+requires root `v0.8.0`; the other released modules still require root `v0.2.2`.
+The rest (`providers/mailgun`, `providers/stripe`, `providers/supabase`)
+require root `v0.8.0` and build outside the workspace, but have no tag yet:
+`go get` cannot fetch them until each one is tagged as in the steps above.
 
 ## Never
 
