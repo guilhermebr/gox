@@ -199,17 +199,17 @@ What to rely on:
   exact reverse.
 - **One failure stops everything, once you ask.** The first `Run` to return
   an error other than its canceled context makes `Wait` return it, wrapped
-  with the component's name. A second failure at the same moment is logged
-  and not returned.
+  with the component's name.
 - **Budgets.** `WithStopTimeout` bounds each `Stop` separately. The context
   given to `Manager.Stop` bounds all of them together.
 - **Nothing is stopped under a `Run` that uses it.** After a component's
   `Stop` returns, the Manager waits for its `Run` before it stops the next
   one, for as long as the stop timeout. A `Run` that still has not returned
   is reported in the error and left behind, so shutdown always ends.
-- **Errors after shutdown began.** A `Run` that returns an error once `Stop`
-  is under way is logged but is not part of what `Stop` returns. Return what
-  matters from the component's `Stop`.
+- **No `Run` error is lost.** `Wait` returns the first. `Stop` returns the
+  rest: a second listener that failed at the same moment, and a `Run` that
+  failed while shutting down. A `Run` that returns its canceled context is
+  not an error. `errors.Join(runErr, m.Stop(ctx))` has each of them once.
 
 ## With gox.New
 

@@ -529,3 +529,119 @@ func TestShutdownDoesNotWaitForeverForARunThatIgnoresCancellation(t *testing.T) 
 		close(release)
 	})
 }
+
+// failingOnExit is a fakeServer whose Run fails while it shuts down, as a
+// server does when the last flush of what it buffered does not go through.
+type failingOnExit struct {
+	*fakeServer
+	err error
+}
+
+func (s failingOnExit) Run(context.Context) error {
+	defer close(s.exited)
+	select {
+	case err := <-s.listenErr:
+		return err
+	case <-s.quit:
+		return s.err
+	}
+}
+
+func TestShutdownReturnsARunErrorThatArrivesAfterItBegan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet()
+		errFlush := errors.New("flush access log: disk full")
+		m := lifecycle.NewManager(lifecycle.WithLogger(quietLogger()))
+		m.Add(stageResources, f.pool)
+		m.Add(stageWorkers, f.worker)
+		m.Add(stageServers, failingOnExit{f.public, errFlush})
+		signal, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Minute, cancel)
+
+		if err := m.Start(signal); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		if err := m.Wait(signal); err != nil {
+			t.Fatalf("Wait: %v; nothing failed before the signal", err)
+		}
+		err := m.Stop(t.Context())
+
+		if !errors.Is(err, errFlush) {
+			t.Fatalf("Stop returned %v; want the error Run returned while shutting down", err)
+		}
+		// The worker's Run returns its canceled context, which is how a Run
+		// is supposed to end and not an error.
+		if want := "lifecycle: public: flush access log: disk full"; err.Error() != want {
+			t.Errorf("error = %q; want %q and nothing else", err, want)
+		}
+		if got, want := f.tr.only("stop"), []string{"stop public", "stop worker", "stop pool"}; !slices.Equal(got, want) {
+			t.Errorf("stop order = %v; want %v: a failed Run does not keep the rest from stopping", got, want)
+		}
+	})
+}
+
+func TestShutdownDoesNotRepeatTheErrorWaitReturned(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet()
+		errListen := errors.New("listener closed")
+		time.AfterFunc(time.Second, func() { f.public.listenErr <- errListen })
+
+		if err := f.manager.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		runErr := f.manager.Wait(t.Context())
+		if !errors.Is(runErr, errListen) {
+			t.Fatalf("Wait returned %v; want the listener's error", runErr)
+		}
+		if err := f.manager.Stop(t.Context()); err != nil {
+			t.Errorf("Stop returned %v; the only error was already returned by Wait", err)
+		}
+		f.assertAllExited(t)
+	})
+}
+
+func TestShutdownReturnsTheSecondOfTwoRunErrors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet()
+		errPublic := errors.New("public listener closed")
+		errAdmin := errors.New("admin listener closed")
+		time.AfterFunc(time.Second, func() {
+			f.public.listenErr <- errPublic
+			f.admin.listenErr <- errAdmin
+		})
+
+		err := f.serve(t.Context(), t.Context())
+
+		// Which of the two Wait returns is not fixed; neither may be lost,
+		// and neither may appear twice.
+		for _, want := range []error{errPublic, errAdmin} {
+			if !errors.Is(err, want) {
+				t.Errorf("serve returned %v; errors.Is does not find %q", err, want)
+			}
+		}
+		if n := strings.Count(err.Error(), "\n") + 1; n != 2 {
+			t.Errorf("serve returned %d errors, want 2:\n%v", n, err)
+		}
+		f.assertAllExited(t)
+	})
+}
+
+func TestShutdownReturnsARunErrorNobodyWaitedFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet()
+		errListen := errors.New("listener closed")
+		if err := f.manager.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		f.public.listenErr <- errListen
+		time.Sleep(time.Second)
+
+		// A program that stops on its own schedule, without calling Wait.
+		err := f.manager.Stop(t.Context())
+
+		if want := "lifecycle: public: listener closed"; err == nil || err.Error() != want {
+			t.Errorf("Stop returned %v; want %q", err, want)
+		}
+		f.assertAllExited(t)
+	})
+}
