@@ -35,7 +35,7 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 - `monetary`, `osrelease`, `pkg/buildinfo`, `pkg/ratelimit` → stdlib only.
 - `pkg/buildinfo`, `pkg/errors`, `pkg/health`, `pkg/httpx`, `pkg/lifecycle`, `pkg/log`, `pkg/ratelimit` are supported without `gox.New` (ADR 0020): they import each other and the stdlib, never the root or OpenTelemetry, and their API is public on its own. `make check-deps` proves the imports. `postgres/pgmigrate` and `postgres/pgpool` are supported the same way: they and `postgres/internal/*` import pgx and golang-migrate but never the root, `pkg/*`, the `postgres` package or OpenTelemetry (depguard rule `postgres-standalone`).
 - depguard enforces this (`.golangci.yml`); `make check-lint-rules` proves the rules fire.
-- `gosec` checks what ships: tests are excluded, and the developer tools under `cmd/` and `scripts/` have the file path and permission rules off. A finding judged safe gets `//nolint:gosec // G123: reason` on its line; anything else is fixed.
+- `gosec` checks what ships: tests are excluded, and the developer tools under `cmd/` and `scripts/` have the file path and permission rules off. A finding judged safe gets `//nolint:gosec // G123: reason` on its line; anything else is fixed. The preset `gox new` writes runs `gosec` too, with tests excluded.
 - `exhaustive` and `gochecksumtype` make a switch over an enum or a sealed interface name every case; the same proof covers them, for this repository and for the preset `gox new` writes.
 
 ## How to run checks
