@@ -11,11 +11,13 @@ fixture="$root/pkg/zz_depguard_probe"
 
 standalone=""
 probe=""
+preset=""
 
 cleanup() {
 	rm -rf "$fixture"
 	if [ -n "$standalone" ]; then rm -rf "$standalone"; fi
 	if [ -n "$probe" ]; then rm -f "$probe"; fi
+	if [ -n "$preset" ]; then rm -rf "$preset"; fi
 }
 trap cleanup EXIT
 
@@ -132,7 +134,13 @@ func Describe(p Payment) string {
 }
 EOF
 
-for config in "$root/.golangci.yml" "$root/cmd/gox/internal/scaffold/_template/base/.golangci.yml"; do
+# The preset is a template, for the module path it gives the formatter, and
+# valid YAML as it stands. golangci-lint reads a config by its extension, so
+# it gets a copy named as `gox new` names it.
+preset=$(mktemp -d)
+cp "$root/cmd/gox/internal/scaffold/_template/base/.golangci.yml.tmpl" "$preset/.golangci.yml"
+
+for config in "$root/.golangci.yml" "$preset/.golangci.yml"; do
 	out=$(cd "$root" && golangci-lint run --config "$config" ./pkg/zz_depguard_probe/... 2>&1 || true)
 	# The wording differs between versions of the linter ("in switch of type
 	# X: Closed", "in expression switch: Closed"), so match what they share.
