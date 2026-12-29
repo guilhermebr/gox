@@ -116,6 +116,19 @@ func TestRenderRejectsBadNames(t *testing.T) {
 	}
 }
 
+// gofumpt reads an import path with no dot in its first element as the
+// standard library, and `gox new billing` names the module billing: without
+// the module path the service's own imports are "in the wrong group" and a
+// new service fails its own lint.
+func TestLintPresetTellsTheFormatterTheModulePath(t *testing.T) {
+	for _, module := range []string{"billing", "github.com/acme/billing"} {
+		files := render(t, scaffold.Options{Name: "billing", Module: module})
+		if want := `module-path: "` + module + `"`; !strings.Contains(files[".golangci.yml"], want) {
+			t.Errorf("module %s: .golangci.yml must contain %s:\n%s", module, want, files[".golangci.yml"])
+		}
+	}
+}
+
 func TestGoxDirAddsReplaceDirectives(t *testing.T) {
 	files := render(t, scaffold.Options{Name: "shop", Module: "example.com/shop", Postgres: true, GoxDir: "/src/gox"})
 	gomod := files["go.mod"]

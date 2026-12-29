@@ -45,3 +45,9 @@ formatters:
   enable:
     - gofumpt
     - goimports
+  settings:
+    # gofumpt takes an import path with no dot in its first element for the
+    # standard library. Told the module path, it leaves this module's own
+    # packages in their group even when the module is named with one word.
+    gofumpt:
+      module-path: "{{ .Module }}"
