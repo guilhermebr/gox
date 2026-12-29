@@ -3,6 +3,7 @@ package admin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -51,6 +52,27 @@ func get(t *testing.T, url string) (int, string) {
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)
+}
+
+func TestAdminHealthReportsCarryCheckErrors(t *testing.T) {
+	const reason = "dial tcp 10.0.0.7:5432: connection refused"
+	down := func(context.Context) error { return errors.New(reason) }
+	reg := health.NewRegistry()
+	reg.AddLiveness("db", down)
+	reg.AddReadiness("db", down)
+	reg.SetReady(true)
+	srv := admin.New(admin.Config{Addr: "127.0.0.1:0"}, reg,
+		admin.Info{Service: "billing", Version: "1.2.3"},
+		admin.WithLogger(quiet()))
+	base, stop := start(t, srv)
+	defer stop()
+
+	for _, path := range []string{"/healthz", "/readyz"} {
+		code, body := get(t, base+path)
+		if code != http.StatusServiceUnavailable || !strings.Contains(body, reason) {
+			t.Errorf("%s = %d %s; the admin port reports why a check failed", path, code, body)
+		}
+	}
 }
 
 func TestAdminServesHealthVersionAndPprof(t *testing.T) {

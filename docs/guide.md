@@ -199,6 +199,16 @@ curl -s localhost:9090/metrics | grep http_server_request_duration
 curl -s localhost:9090/version
 ```
 
+`/healthz` and `/readyz` answer on both ports with the same status code and
+different bodies. The public port (`:8080`) gives a summary, each check's
+status and nothing else, because anyone can ask it and a dependency's error
+names hosts, users and databases. The admin port (`:9090`) adds the reason:
+
+```
+curl -s localhost:8080/readyz                # {"status":"fail","checks":{"postgres":{"status":"fail"}}}
+curl -s localhost:9090/readyz                # {"status":"fail","checks":{"postgres":{"status":"fail","error":"..."}}}
+```
+
 Every response carries `X-Request-ID`; send your own to correlate. Every
 log line from a request carries `request_id`, and `trace_id` when a trace
 is active.

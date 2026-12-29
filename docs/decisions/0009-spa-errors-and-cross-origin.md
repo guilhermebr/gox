@@ -35,7 +35,7 @@ CSRF protection that does not depend on rendering a token into a form.
   trusted; a `*` wildcard is not. gox/web keeps its form tokens for
   browsers that send neither header.
 - A platform that probes another liveness path mounts
-  `a.Health().LivenessHandler()` there; no option was added.
+  `a.Health().LivenessSummaryHandler()` there; no option was added.
 
 ## Consequences
 

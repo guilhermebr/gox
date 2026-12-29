@@ -52,7 +52,8 @@ func main() {
 ```
 
 Run it and you have structured JSON logs with request ids, traces, Prometheus
-metrics on `:9090/metrics`, `/healthz` and `/readyz` on both ports, pprof, a
+metrics on `:9090/metrics`, `/healthz` and `/readyz` on both ports (why a check
+failed only on the admin one), pprof, a
 per-request timeout and body limit, one error envelope for everything, and a
 graceful drain on SIGTERM. You wrote none of that.
 
