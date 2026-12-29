@@ -33,7 +33,7 @@ func Login(a *gox.App) http.HandlerFunc {
 			gox.Error(w, r, gox.WrapError(err, gox.CodeInternal, "could not start the sign-in"))
 			return
 		}
-		ck := f.newStateCookie(r)
+		ck := f.newStateCookie(r) //nolint:gosec // G124: reported here too; see newStateCookie
 		ck.Value, ck.MaxAge = st+"|"+localPath(r.URL.Query().Get("return_to")), 600
 		http.SetCookie(w, ck)
 		http.Redirect(w, r, url, http.StatusFound)
@@ -50,7 +50,7 @@ func Callback(a *gox.App) http.HandlerFunc {
 		if ck, err := r.Cookie(f.stateCookie()); err == nil {
 			want, returnTo, _ = strings.Cut(ck.Value, "|")
 		}
-		ck := f.newStateCookie(r)
+		ck := f.newStateCookie(r) //nolint:gosec // G124: reported here too; see newStateCookie
 		ck.MaxAge = -1
 		http.SetCookie(w, ck)
 		got := r.URL.Query().Get("state")
@@ -87,7 +87,10 @@ func Logout(a *gox.App) http.HandlerFunc {
 		if target == "" {
 			target = "/"
 		}
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		// target is "/" or the WorkOS logout URL the SDK builds; return_to
+		// travels inside it as a query value that WorkOS checks against the
+		// configured logout redirects.
+		http.Redirect(w, r, target, http.StatusSeeOther) //nolint:gosec // G710: see above
 	}
 }
 
@@ -137,7 +140,7 @@ func (f *feature) stateCookie() string { return f.cfg.CookieName + "_state" }
 // attributes it was set with: a browser ignores a Set-Cookie for a __Host-
 // or __Secure- name that lacks Secure, the one that deletes it included.
 func (f *feature) newStateCookie(r *http.Request) *http.Cookie {
-	return &http.Cookie{Name: f.stateCookie(), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r)}
+	return &http.Cookie{Name: f.stateCookie(), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r)} //nolint:gosec // G124: Secure is decided per request by f.secure
 }
 
 // localPath keeps redirects on this site: anything that is not a plain
