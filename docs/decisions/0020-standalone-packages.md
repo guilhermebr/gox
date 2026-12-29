@@ -20,7 +20,7 @@ on at its own risk or a promise nobody decided to make.
 Go's module rules make the cost low. The packages under `pkg/` are part of
 the root module, so importing one requires `github.com/guilhermebr/gox`.
 But only the packages a program imports are compiled, and the module graph
-is pruned: a program that imports the five packages below gets one
+is pruned: a program that imports packages from the list below gets one
 `require` line, a two-line `go.sum`, and a binary with no OpenTelemetry, no
 `ardanlabs/conf` and no Prometheus in it.
 
@@ -38,13 +38,15 @@ is pruned: a program that imports the five packages below gets one
   | `pkg/health` | the liveness and readiness registry and its handlers |
   | `pkg/errors` | coded errors, their HTTP status and the JSON envelope |
   | `pkg/httpx` | `JSON`, `Error`, `Decode` and cursor pagination over `net/http` |
+  | `pkg/ratelimit` | a keyed token bucket, in memory, with no goroutine |
+  | `pkg/buildinfo` | the version, commit and date of the running build |
 
   Every other `pkg/*` package stays what it was: importable, used by the
   root, and free to change with it.
 - **A listed package imports neither the root package nor OpenTelemetry**,
   directly or through another package. It may import other listed packages
   and the standard library. `make check-deps` proves it for each one and for
-  `examples/standalone`, a binary that uses all of them without `gox.New`.
+  `examples/standalone`, a binary built on five of them without `gox.New`.
 - **The stability promise is the one the root makes.** Public API of a
   listed package is deprecated for one minor version of its module before
   it is removed or changed incompatibly. That includes behavior a

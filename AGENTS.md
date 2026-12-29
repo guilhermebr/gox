@@ -18,7 +18,7 @@ design, `docs/features.md` for how feature packages plug in, and
 
 ```
 gox.go builder.go app.go run.go http.go sse.go errors.go helpers.go   root package
-pkg/lifecycle config log errors health admin middleware httpx httpserver httpclient otel storage mail i18n sse opt ratelimit
+pkg/lifecycle config log errors health admin middleware httpx httpserver httpclient otel storage mail i18n sse opt ratelimit buildinfo
 postgres/ jobs/ jwt/ openapi/ web/ feature packages, one module each
 providers/<name>/                  third-party service clients (mailgun, posthog, resend, s3, stripe, supabase, temporal, workos), one module each, same rules as features
 examples/                          runnable examples, one module
@@ -32,9 +32,10 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 - root → `pkg/*`, stdlib, `ardanlabs/conf`, OpenTelemetry only.
 - feature packages → root + `pkg/*` + their own dependency; never each other.
 - `pkg/*` → other `pkg/*`, stdlib, third-party; never the root or a feature.
-- `monetary`, `osrelease`, `pkg/ratelimit` → stdlib only.
-- `pkg/errors`, `pkg/health`, `pkg/httpx`, `pkg/lifecycle`, `pkg/log` are supported without `gox.New` (ADR 0020): they import each other and the stdlib, never the root or OpenTelemetry, and their API is public on its own. `make check-deps` proves the imports.
+- `monetary`, `osrelease`, `pkg/buildinfo`, `pkg/ratelimit` → stdlib only.
+- `pkg/buildinfo`, `pkg/errors`, `pkg/health`, `pkg/httpx`, `pkg/lifecycle`, `pkg/log`, `pkg/ratelimit` are supported without `gox.New` (ADR 0020): they import each other and the stdlib, never the root or OpenTelemetry, and their API is public on its own. `make check-deps` proves the imports.
 - depguard enforces this (`.golangci.yml`); `make check-lint-rules` proves the rules fire.
+- `gosec` checks what ships: tests are excluded, and the developer tools under `cmd/` and `scripts/` have the file path and permission rules off. A finding judged safe gets `//nolint:gosec // G123: reason` on its line; anything else is fixed.
 - `exhaustive` and `gochecksumtype` make a switch over an enum or a sealed interface name every case; the same proof covers them, for this repository and for the preset `gox new` writes.
 
 ## How to run checks

@@ -20,7 +20,7 @@ const flashCookie = "flash"
 func AddFlash(w http.ResponseWriter, r *http.Request, kind, message string) {
 	flashes := append(readFlashes(r), Flash{Kind: kind, Message: message})
 	b, _ := json.Marshal(flashes)
-	ck := newFlashCookie(r)
+	ck := newFlashCookie(r) //nolint:gosec // G124: reported here too; see newFlashCookie
 	ck.Value, ck.MaxAge = base64.RawURLEncoding.EncodeToString(b), 300
 	http.SetCookie(w, ck)
 }
@@ -29,7 +29,7 @@ func AddFlash(w http.ResponseWriter, r *http.Request, kind, message string) {
 func takeFlashes(w http.ResponseWriter, r *http.Request) []Flash {
 	flashes := readFlashes(r)
 	if flashes != nil {
-		ck := newFlashCookie(r)
+		ck := newFlashCookie(r) //nolint:gosec // G124: reported here too; see newFlashCookie
 		ck.MaxAge = -1
 		http.SetCookie(w, ck)
 	}
@@ -39,7 +39,7 @@ func takeFlashes(w http.ResponseWriter, r *http.Request) []Flash {
 // newFlashCookie is the flash cookie without a value or a lifetime, so that
 // it is set and deleted with the same attributes.
 func newFlashCookie(r *http.Request) *http.Cookie {
-	return &http.Cookie{Name: flashCookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: featureFrom(r).secureCookie(r)}
+	return &http.Cookie{Name: flashCookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: featureFrom(r).secureCookie(r)} //nolint:gosec // G124: Secure is decided per request by secureCookie
 }
 
 func readFlashes(r *http.Request) []Flash {

@@ -95,7 +95,7 @@ check-recipes:
 # STANDALONE_PACKAGES are the packages supported without gox.New
 # (docs/decisions/0020-standalone-packages.md). A package added to that list
 # gets a line here in the same change.
-STANDALONE_PACKAGES := pkg/errors pkg/health pkg/httpx pkg/lifecycle pkg/log
+STANDALONE_PACKAGES := pkg/buildinfo pkg/errors pkg/health pkg/httpx pkg/lifecycle pkg/log pkg/ratelimit
 check-deps:
 	@scripts/check-deps.sh examples/minimal absent github.com/jackc/pgx/v5 github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5 github.com/a-h/templ
 	@scripts/check-deps.sh examples/http absent github.com/jackc/pgx/v5 github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5 github.com/a-h/templ
