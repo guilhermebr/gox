@@ -550,6 +550,20 @@ func Put[T any](s *Set, column string, o Field[T])  // Put adds column to the se
 func PutKey[T any](m *Merge, key string, f Field[T])  // PutKey adds key to the merge when f was sent: a value is written, null removes the key from the document, missing leaves the key as it is.
 ```
 
+## API: ratelimit (a keyed token bucket; standard library only)
+
+import "github.com/guilhermebr/gox/pkg/ratelimit"
+
+```go
+type Limiter struct{ /* unexported */ }  // Limiter is a set of token buckets, one per key.
+func New(rate float64, burst int, opts ...Option) (*Limiter, error)  // New returns a Limiter that lets each key spend burst tokens at once and gives them back at rate tokens per second (see Per).
+func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration)  // Allow spends one token of key's bucket and reports true, or spends nothing and reports false with how long until a token is back.
+func (l *Limiter) Len() int  // Len reports how many keys have a bucket in memory: the keys seen since their bucket was last full, plus those Allow has not dropped yet.
+type Option func(*Limiter)  // Option configures a Limiter.
+func WithClock(now func() time.Time) Option  // WithClock replaces time.Now as the limiter's time source, for tests.
+func Per(n int, d time.Duration) float64  // Per is the rate of n events every d, in the tokens per second New takes: Per(30, time.Minute) is 0.5.
+```
+
 ## API: buildinfo (version, commit and date of the running binary; standard library only)
 
 import "github.com/guilhermebr/gox/pkg/buildinfo"

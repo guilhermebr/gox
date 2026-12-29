@@ -11,6 +11,7 @@ import (
 	pgxmigrate "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -22,6 +23,9 @@ import (
 // holds an advisory lock on the connection it is given for as long as that
 // connection lives; running it over the shared pool starved a service under
 // a rolling deploy.
+//
+// url is the one the pool takes: its pool parameters (pool_max_conns and the
+// like) are accepted and do not apply to that single connection.
 func Migrate(ctx context.Context, url string, fsys fs.FS, opts ...MigrateOption) error {
 	var o migrateOptions
 	for _, opt := range opts {
@@ -39,7 +43,7 @@ func Migrate(ctx context.Context, url string, fsys fs.FS, opts ...MigrateOption)
 		return fmt.Errorf("postgres: migrations: %w", err)
 	}
 
-	cc, err := pgx.ParseConfig(url)
+	cc, err := migrationConnConfig(url)
 	if err != nil {
 		return fmt.Errorf("postgres: migrate: %w", parseError("the database URL", url, err))
 	}
@@ -63,6 +67,17 @@ func Migrate(ctx context.Context, url string, fsys fs.FS, opts ...MigrateOption)
 		return fmt.Errorf("postgres: migrate: %w", err)
 	}
 	return nil
+}
+
+// migrationConnConfig reads url the way the pool does. pgx alone takes
+// pool_max_conns and the other pool parameters for session parameters and
+// sends them to the server, which refuses the connection.
+func migrationConnConfig(url string) (*pgx.ConnConfig, error) {
+	pc, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	return pc.ConnConfig, nil
 }
 
 // MigrateOption configures Migrate.

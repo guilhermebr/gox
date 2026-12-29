@@ -1,7 +1,7 @@
 # Benchmarks
 
-What gox costs per request and per server-sent event, measured so a change
-can be compared with what came before it. There is no pass or fail
+What gox costs per request, per server-sent event and per rate limiter
+call, measured so a change can be compared with what came before it. There is no pass or fail
 threshold and CI does not run them: timings from a shared runner are noise.
 
 ```bash
@@ -31,7 +31,8 @@ time only with the interval benchstat prints next to it.
 ## What each one measures
 
 The HTTP benchmarks are in `http_bench_test.go`, the SSE ones in
-`pkg/sse/sse_bench_test.go`. Requests and streams are served in process to a
+`pkg/sse/sse_bench_test.go` and the rate limiter ones in
+`pkg/ratelimit/ratelimit_bench_test.go`. Requests and streams are served in process to a
 writer that discards them: connections, the kernel and TLS are left out.
 
 | Benchmark | Load |
@@ -43,6 +44,11 @@ writer that discards them: connections, the kernel and TLS are left out.
 | `Deliver` | From `Publish` until every one of 100, 1,000 or 10,000 open streams has written the event. |
 | `Replay` | One reconnect against a full history of 1,000 updates, by how many it missed and what share of them it subscribes to. `missed=unknown` is an ID no longer in the history. |
 | `Reconnect` | 100 or 1,000 clients reconnecting at once against a full history. `lock-wait-ns/op` adds up the time all of them waited for the hub's lock. |
+| `Allow` | One goroutine calling `ratelimit.Limiter.Allow` on one key, and going round 100,000 keys that stay in memory. Never refused. |
+| `AllowParallel` | The same from `GOMAXPROCS` goroutines at once: what the limiter's single lock costs. |
+| `AllowLimited` | A key that is refused on every call. |
+| `AllowNewKeys` | A key never seen before on every call, with buckets that fill in 10ms: creating a bucket plus dropping the ones that went idle. `live-keys` is how many are in memory at the end. |
+| `AllowIdleKeys` | One busy key while a million keys that went idle together are dropped, two per call. |
 
 The chain writes its JSON access log to `io.Discard` and collects metrics;
 traces are not exported. `HTTPChain` and `HTTPResponse` run `GOMAXPROCS`
@@ -107,3 +113,22 @@ Live heap per buffered response, 100 in flight, `chain=on`: 5.3 KiB for a
 
 `B/op` counts what was allocated during the operation, including by the
 harness, not what was live at once.
+
+### Rate limiter
+
+`pkg/ratelimit` at its first version, go1.27.5 linux/amd64, `GOMAXPROCS=4`,
+the same kind of machine, 2026-12-28. Medians of 10 samples of 1s. The
+limiter reads the wall clock, which is a good part of the first row.
+
+| `ratelimit` | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| `Allow`, 1 key | 110 | 0 | 0 |
+| `Allow`, 100,000 keys | 272 | 0 | 0 |
+| `AllowParallel`, 1 key | 217 | 0 | 0 |
+| `AllowParallel`, 100,000 keys | 444 | 6 | 0 |
+| `AllowLimited` | 120 | 0 | 0 |
+| `AllowNewKeys` | 492 | 73 | 2 |
+| `AllowIdleKeys`, 1,000,000 idle | 883 | 0 | 0 |
+
+`AllowNewKeys` ended with about 20,000 keys in memory: the ones created in
+the last 10ms.

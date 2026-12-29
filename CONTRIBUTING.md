@@ -2,8 +2,10 @@
 
 Thanks for your interest in contributing! `gox` is a multi-module repository:
 the root module (`github.com/guilhermebr/gox`) plus one module per feature
-package (`postgres`, `jobs`, `jwt`, `openapi`, `web`), the third-party providers
-(`providers/supabase`), the stdlib-only utilities
+package (`postgres`, `jobs`, `jwt`, `openapi`, `web`), one per third-party
+provider (`providers/mailgun`, `providers/posthog`, `providers/resend`,
+`providers/s3`, `providers/stripe`, `providers/supabase`,
+`providers/temporal`, `providers/workos`), the stdlib-only utilities
 (`monetary`, `osrelease`) and `examples`. See `docs/decisions/0000-module-layout.md` for why.
 
 ## Getting started
@@ -38,7 +40,7 @@ make lint             # golangci-lint with the shared .golangci.yml
 make check-deps       # prove a root-only example links no feature dependency
 make check-lint-rules # prove the depguard rules and the exhaustiveness linters fire
 make vulncheck        # govulncheck
-make bench            # HTTP and SSE benchmarks; see docs/benchmarks.md
+make bench            # HTTP, SSE and rate limiter benchmarks; see docs/benchmarks.md
 make check-published  # build the released versions from the module proxy (needs network and the tags)
 make tidy             # go mod tidy in every module
 make tidy-check       # fail if any go.mod or go.sum is not tidy
