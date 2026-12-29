@@ -7,6 +7,7 @@
 #   pkg/*               -> other pkg/*, stdlib, third-party; never root or features
 #   feature packages    -> root, pkg/*, their own deps; never other features or shims
 #   monetary, osrelease -> stdlib only
+#   pkg/ratelimit       -> stdlib only
 version: "2"
 
 run:
@@ -213,6 +214,15 @@ linters:
             - "**/osrelease/**"
           allow:
             - $gostd
+        # pkg/* packages that are also meant for programs that do not use the
+        # framework: nothing but the standard library, on top of the pkg rule.
+        pkg-stdlib-only:
+          list-mode: strict
+          files:
+            - "**/pkg/ratelimit/**"
+          allow:
+            - $gostd
+            - github.com/guilhermebr/gox/pkg/ratelimit$ # its own external tests
   exclusions:
     generated: lax
     paths:
