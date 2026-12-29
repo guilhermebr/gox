@@ -347,19 +347,28 @@ func (m *Manager) Stop(ctx context.Context) error {
 		if !ok {
 			continue
 		}
+		var late error
 		wait := time.NewTimer(m.stopTimeout)
+		select {
+		case <-h.done:
+		case <-wait.C:
+			late = fmt.Errorf("lifecycle: %s: Run did not return within %v after Stop", c.Name(), m.stopTimeout)
+		case <-ctx.Done():
+			late = fmt.Errorf("lifecycle: %s: %w", c.Name(), ctx.Err())
+		}
+		wait.Stop()
+		// Asked again, because a select with more than one case ready picks
+		// at random: with ctx already done, a Run that had returned would be
+		// reported as late half of the time, and its own error dropped.
 		select {
 		case <-h.done:
 			// Compared by identity: it is the same value Wait was given.
 			if h.err != nil && h.err != waited {
 				errs = append(errs, h.err)
 			}
-		case <-wait.C:
-			errs = append(errs, fmt.Errorf("lifecycle: %s: Run did not return within %v after Stop", c.Name(), m.stopTimeout))
-		case <-ctx.Done():
-			errs = append(errs, fmt.Errorf("lifecycle: %s: %w", c.Name(), ctx.Err()))
+		default:
+			errs = append(errs, late)
 		}
-		wait.Stop()
 	}
 	return errors.Join(errs...)
 }
