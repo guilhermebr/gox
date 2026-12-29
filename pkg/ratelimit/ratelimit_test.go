@@ -109,6 +109,31 @@ func TestAWaitTooShortToMeasureIsNotARefusal(t *testing.T) {
 	deny(t, l, "a", time.Second/3)
 }
 
+func TestAWaitTooLongForADurationIsStillARefusal(t *testing.T) {
+	const longest = time.Duration(math.MaxInt64)
+	for _, tc := range []struct {
+		name string
+		rate float64
+	}{
+		{"one token in three centuries", 1e-10},
+		{"one token in thirty thousand years", 1e-12},
+		{"one token in the longest duration", ratelimit.Per(1, longest)},
+		{"the smallest rate there is", math.SmallestNonzeroFloat64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newClock()
+			l := mustNew(t, tc.rate, 1, ratelimit.WithClock(c.Now))
+			allow(t, l, "a")
+			deny(t, l, "a", longest)
+			deny(t, l, "a", longest)
+			c.Advance(time.Hour) // a sliver of a token, and still centuries to go
+			if ok, wait := l.Allow("a"); ok || wait <= 0 {
+				t.Fatalf("an hour later Allow = %v, %v; want it limited with a wait above zero", ok, wait)
+			}
+		})
+	}
+}
+
 func TestRateAndBurstAreIndependent(t *testing.T) {
 	for _, tc := range []struct {
 		rate  float64
