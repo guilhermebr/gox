@@ -91,7 +91,11 @@ llm-check:
 check-recipes:
 	@scripts/check-recipes.sh
 
-## check-deps: prove the import-as-opt-in rule on the example binaries
+## check-deps: prove the import-as-opt-in rule on the example binaries and that the standalone packages stay free of the framework
+# STANDALONE_PACKAGES are the packages supported without gox.New
+# (docs/decisions/0020-standalone-packages.md). A package added to that list
+# gets a line here in the same change.
+STANDALONE_PACKAGES := pkg/buildinfo pkg/errors pkg/health pkg/httpx pkg/lifecycle pkg/log pkg/ratelimit
 check-deps:
 	@scripts/check-deps.sh examples/minimal absent github.com/jackc/pgx/v5 github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5 github.com/a-h/templ
 	@scripts/check-deps.sh examples/http absent github.com/jackc/pgx/v5 github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5 github.com/a-h/templ
@@ -100,6 +104,10 @@ check-deps:
 	@scripts/check-deps.sh examples/postgres absent github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5 github.com/a-h/templ
 	@scripts/check-deps.sh examples/web present github.com/a-h/templ
 	@scripts/check-deps.sh examples/web absent github.com/jackc/pgx/v5 github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5
+	@scripts/check-deps.sh examples/standalone absent go.opentelemetry.io github.com/ardanlabs/conf github.com/prometheus google.golang.org/grpc github.com/jackc/pgx/v5 github.com/supabase-community/supabase-go github.com/workos/workos-go/v10 go.temporal.io/sdk github.com/aws/aws-sdk-go-v2 github.com/mailgun/mailgun-go/v5 github.com/resend/resend-go/v4 github.com/stripe/stripe-go/v82 github.com/posthog/posthog-go github.com/pb33f/libopenapi github.com/riverqueue/river github.com/golang-jwt/jwt/v5 github.com/a-h/templ
+	@scripts/check-deps.sh examples/standalone no-import github.com/guilhermebr/gox go.opentelemetry.io/...
+	@for p in $(STANDALONE_PACKAGES); do scripts/check-deps.sh $$p no-import github.com/guilhermebr/gox go.opentelemetry.io/... || exit 1; done
+	@if scripts/check-deps.sh examples/minimal no-import github.com/guilhermebr/gox >/dev/null 2>&1; then echo "FAIL: no-import did not notice that examples/minimal imports the root package" >&2; exit 1; else echo "ok: no-import fires on a package that imports the root"; fi
 
 ## check-lint-rules: prove the depguard dependency rules fire on a planted violation
 check-lint-rules:
