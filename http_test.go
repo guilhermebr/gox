@@ -684,3 +684,40 @@ func TestErrorRendererHookCoversPanicsAndTimeouts(t *testing.T) {
 		t.Fatalf("json fallback: %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestHealthErrorsStayOnTheAdminPort(t *testing.T) {
+	const reason = "dial tcp 10.0.0.7:5432: user=billing database=billing_prod"
+	setArgs(t)
+	public, admin := freeAddr(t), freeAddr(t)
+	t.Setenv("BILLING_HTTP_ADDR", public)
+	t.Setenv("BILLING_ADMIN_ADDR", admin)
+
+	a, err := gox.New("billing", gox.WithLogger(quiet()), gox.HTTP())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	down := func(context.Context) error { return errors.New(reason) }
+	a.Health().AddLiveness("db", down)
+	a.Health().AddReadiness("db", down)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- a.RunContext(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("RunContext = %v", err)
+		}
+	}()
+	waitFor(t, func() bool { return a.Health().IsReady() })
+
+	for _, p := range []string{"/healthz", "/readyz"} {
+		resp, body := do(t, http.MethodGet, "http://"+public+p, nil)
+		if got, want := strings.TrimSpace(string(body)), `{"status":"fail","checks":{"db":{"status":"fail"}}}`; resp.StatusCode != http.StatusServiceUnavailable || got != want {
+			t.Errorf("public %s = %d %s, want 503 %s", p, resp.StatusCode, got, want)
+		}
+		resp, body = do(t, http.MethodGet, "http://"+admin+p, nil)
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), reason) {
+			t.Errorf("admin %s = %d %s; want 503 with the reason", p, resp.StatusCode, body)
+		}
+	}
+}
