@@ -156,9 +156,9 @@ func (i *importer) Run(ctx context.Context) error {
 	}
 }
 
-// Stop waits for Run. The Manager moves on to the store as soon as this
-// returns, and it does not wait for Run by itself before that: a Stop that
-// returned early would have the store closed under a loop still using it.
+// Stop waits for Run, within its budget. The Manager would wait for Run
+// anyway before it stops the store, so a Stop that only returned nil would
+// be correct too; waiting here puts the time under this component's name.
 func (i *importer) Stop(ctx context.Context) error {
 	select {
 	case <-i.done:
@@ -203,9 +203,10 @@ What to rely on:
   and not returned.
 - **Budgets.** `WithStopTimeout` bounds each `Stop` separately. The context
   given to `Manager.Stop` bounds all of them together.
-- **A component's `Stop` owns its own wait.** It returns when the component
-  no longer needs anything from a lower stage. After the last `Stop`, the
-  Manager waits for every `Run` to return and reports the ones that do not.
+- **Nothing is stopped under a `Run` that uses it.** After a component's
+  `Stop` returns, the Manager waits for its `Run` before it stops the next
+  one, for as long as the stop timeout. A `Run` that still has not returned
+  is reported in the error and left behind, so shutdown always ends.
 - **Errors after shutdown began.** A `Run` that returns an error once `Stop`
   is under way is logged but is not part of what `Stop` returns. Return what
   matters from the component's `Stop`.
