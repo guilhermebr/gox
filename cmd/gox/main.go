@@ -165,6 +165,7 @@ func spec(root string) llmdoc.Spec {
 			{Title: "jwt", ImportPath: "github.com/guilhermebr/gox/jwt", Dir: filepath.Join(root, "jwt"), Config: "Config", Section: "JWT", DeclaredBy: "jwt.Enable()"},
 			{Title: "openapi", ImportPath: "github.com/guilhermebr/gox/openapi", Dir: filepath.Join(root, "openapi")},
 			{Title: "opt (tri-state fields for PATCH and sparse JSON)", ImportPath: "github.com/guilhermebr/gox/pkg/opt", Dir: filepath.Join(root, "pkg", "opt")},
+			{Title: "ratelimit (a keyed token bucket; standard library only)", ImportPath: "github.com/guilhermebr/gox/pkg/ratelimit", Dir: filepath.Join(root, "pkg", "ratelimit")},
 			{Title: "monetary (money as integer minor units with a currency or arbitrary precision)", ImportPath: "github.com/guilhermebr/gox/monetary", Dir: filepath.Join(root, "monetary")},
 			{Title: "i18n (catalogs, locale matching and the locale middleware)", ImportPath: "github.com/guilhermebr/gox/pkg/i18n", Dir: filepath.Join(root, "pkg", "i18n")},
 			{Title: "sse (the Hub, Update and Transport behind gox.WithSSE)", ImportPath: "github.com/guilhermebr/gox/pkg/sse", Dir: filepath.Join(root, "pkg", "sse")},

@@ -2,7 +2,7 @@ module github.com/guilhermebr/gox/providers/stripe
 
 go 1.26.0
 
-require github.com/guilhermebr/gox v0.0.0
+require github.com/guilhermebr/gox v0.8.0
 
 require go.opentelemetry.io/otel/log v1.47.0 // indirect
 
@@ -45,5 +45,3 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/guilhermebr/gox => ../../

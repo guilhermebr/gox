@@ -18,7 +18,7 @@ design, `docs/features.md` for how feature packages plug in, and
 
 ```
 gox.go builder.go app.go run.go http.go sse.go errors.go helpers.go   root package
-pkg/lifecycle config log errors health admin middleware httpx httpserver httpclient otel storage mail i18n sse opt
+pkg/lifecycle config log errors health admin middleware httpx httpserver httpclient otel storage mail i18n sse opt ratelimit
 postgres/ jobs/ jwt/ openapi/ web/ feature packages, one module each
 providers/<name>/                  third-party service clients (mailgun, posthog, resend, s3, stripe, supabase, temporal, workos), one module each, same rules as features
 examples/                          runnable examples, one module
@@ -32,7 +32,7 @@ docs/recipes/                      copy-pasteable tasks (build-checked)
 - root → `pkg/*`, stdlib, `ardanlabs/conf`, OpenTelemetry only.
 - feature packages → root + `pkg/*` + their own dependency; never each other.
 - `pkg/*` → other `pkg/*`, stdlib, third-party; never the root or a feature.
-- `monetary`, `osrelease` → stdlib only.
+- `monetary`, `osrelease`, `pkg/ratelimit` → stdlib only.
 - `pkg/errors`, `pkg/health`, `pkg/httpx`, `pkg/lifecycle`, `pkg/log` are supported without `gox.New` (ADR 0020): they import each other and the stdlib, never the root or OpenTelemetry, and their API is public on its own. `make check-deps` proves the imports.
 - depguard enforces this (`.golangci.yml`); `make check-lint-rules` proves the rules fire.
 - `exhaustive` and `gochecksumtype` make a switch over an enum or a sealed interface name every case; the same proof covers them, for this repository and for the preset `gox new` writes.
@@ -50,7 +50,7 @@ make generate        # templ generate for examples/web (CLI pinned to web/go.mod
 make llm             # regenerate llm.txt after any public API or config change
 make tidy            # go mod tidy in every module; CI fails when a go.mod or go.sum is not tidy
 make vulncheck       # govulncheck in every module; CI runs it on every PR and nightly
-make bench           # HTTP and SSE benchmarks; not part of CI, compare two versions with docs/benchmarks.md
+make bench           # HTTP, SSE and rate limiter benchmarks; not part of CI, compare two versions with docs/benchmarks.md
 make check-published # build the released versions from the module proxy, outside the checkout; runs on tags and nightly, not on PRs
 ```
 
@@ -111,10 +111,10 @@ Released so far: root at `v0.8.0`; `postgres` at `v0.4.0`; `web` at
 `v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
 `v0.1.2`; `jobs`, `providers/s3`, `providers/temporal` at `v0.1.3`;
 `providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. `postgres`
-requires root `v0.8.0`; the other nested modules still require root `v0.2.2`.
-The rest (`providers/mailgun`, `providers/stripe`, `providers/supabase`) still
-carry `v0.0.0` and a local `replace`; they are unreleased, and the first
-consumer to need one triggers the steps above.
+requires root `v0.8.0`; the other released modules still require root `v0.2.2`.
+The rest (`providers/mailgun`, `providers/stripe`, `providers/supabase`)
+require root `v0.8.0` and build outside the workspace, but have no tag yet:
+`go get` cannot fetch them until each one is tagged as in the steps above.
 
 ## Never
 

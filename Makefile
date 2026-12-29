@@ -32,7 +32,7 @@ test:
 test-integration:
 	$(call foreach_module,go test ./... -race -count=1 -tags integration)
 
-## bench: run the HTTP and SSE benchmarks (BENCH, COUNT and BENCHTIME narrow or lengthen the run)
+## bench: run the HTTP, SSE and rate limiter benchmarks (BENCH, COUNT and BENCHTIME narrow or lengthen the run)
 # Not part of ci: timings from a shared runner are noise. docs/benchmarks.md
 # says how to compare two versions.
 BENCH ?= .
@@ -40,7 +40,7 @@ COUNT ?= 10
 BENCHTIME ?= 1s
 bench:
 	@go version
-	@go test -run '^$$' -bench '$(BENCH)' -benchmem -benchtime $(BENCHTIME) -count $(COUNT) -timeout 0 . ./pkg/sse
+	@go test -run '^$$' -bench '$(BENCH)' -benchmem -benchtime $(BENCHTIME) -count $(COUNT) -timeout 0 . ./pkg/sse ./pkg/ratelimit
 
 ## lint: run golangci-lint with the shared config in every module
 lint:
