@@ -3,7 +3,7 @@ module github.com/guilhermebr/gox/providers/mailgun
 go 1.26.0
 
 require (
-	github.com/guilhermebr/gox v0.0.0
+	github.com/guilhermebr/gox v0.8.0
 	github.com/mailgun/mailgun-go/v5 v5.19.4
 )
 
@@ -47,5 +47,3 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/guilhermebr/gox => ../../
