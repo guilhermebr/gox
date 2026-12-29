@@ -108,14 +108,15 @@ that needs nothing new from the root keeps its requirement and is tagged alone:
    release tag and every night. A published tag never changes; fix a broken
    one with a new version.
 
-Released so far: root at `v0.8.0`; `postgres` at `v0.4.0`; `web` at
-`v0.1.1`; `monetary` at `v0.2.0`; `jwt`, `openapi`, `providers/posthog` at
-`v0.1.2`; `jobs`, `providers/s3`, `providers/temporal` at `v0.1.3`;
-`providers/workos` at `v0.1.6`; `providers/resend` at `v0.1.1`. `postgres`
-requires root `v0.8.0`; the other released modules still require root `v0.2.2`.
-The rest (`providers/mailgun`, `providers/stripe`, `providers/supabase`)
-require root `v0.8.0` and build outside the workspace, but have no tag yet:
-`go get` cannot fetch them until each one is tagged as in the steps above.
+Released so far: root at `v0.9.0`; `postgres` at `v0.5.0`; `web` at
+`v0.1.2`; `monetary` at `v0.2.0`; `jwt`, `openapi` at `v0.1.2`; `jobs`,
+`providers/posthog`, `providers/s3`, `providers/temporal` at `v0.1.3`;
+`providers/workos` at `v0.1.7`; `providers/resend` at `v0.1.1`; `osrelease`,
+`providers/mailgun`, `providers/stripe`, `providers/supabase` at `v0.1.0`.
+Only `examples` has no tag: it is not released. `postgres`,
+`providers/mailgun`, `providers/stripe` and `providers/supabase` require root
+`v0.8.0`; `monetary` and `osrelease` do not require the root; the other
+released modules still require root `v0.2.2`.
 
 ## Never
 
