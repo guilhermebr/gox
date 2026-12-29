@@ -1,4 +1,6 @@
-package postgres
+// Package connerr builds the errors for a connection string that could not
+// be parsed or a server that could not be reached, without the password.
+package connerr
 
 import (
 	"errors"
@@ -10,11 +12,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// parseError describes a connection string pgx could not parse. what names
+// Parse describes a connection string pgx could not parse. what names
 // the setting to fix. The pgx error is not wrapped: it holds the raw
 // connection string, password included, and masks it only on a best-effort
 // basis. An unreadable certificate or key file is the one cause that is kept.
-func parseError(what, connString string, err error) error {
+func Parse(what, connString string, err error) error {
 	const hint = "check the host, port, sslmode and the other parameters"
 	var file *fs.PathError
 	if errors.As(err, &file) && !ambiguous(connString) {
@@ -23,11 +25,11 @@ func parseError(what, connString string, err error) error {
 	return fmt.Errorf("parse %s: %s (details omitted: they can hold the password)", what, hint)
 }
 
-// connectError describes a failed connection to the server cc points at.
+// Connect describes a failed connection to the server cc points at.
 // what names the setting to check. It keeps the cause (a *pgconn.PgError, a
 // network or a context error) but drops the *pgconn.ConnectError around it,
 // whose Config holds the password.
-func connectError(what string, cc *pgx.ConnConfig, err error) error {
+func Connect(what string, cc *pgx.ConnConfig, err error) error {
 	if ambiguous(cc.ConnString()) {
 		return fmt.Errorf("connect to %s: it has an unencoded @ after the host, so part of the password may be read as the host or the database: write @ as %%40 and / as %%2F to see the cause", what)
 	}
@@ -38,9 +40,9 @@ func connectError(what string, cc *pgx.ConnConfig, err error) error {
 	return fmt.Errorf("connect to %s (user=%s database=%s host=%s port=%d): %w", what, cc.User, cc.Database, cc.Host, cc.Port, err)
 }
 
-// isURL reports whether pgx reads connString as a URL. It takes anything
+// IsURL reports whether pgx reads connString as a URL. It takes anything
 // else for keyword/value settings, whatever the scheme.
-func isURL(connString string) bool {
+func IsURL(connString string) bool {
 	return strings.HasPrefix(connString, "postgres://") || strings.HasPrefix(connString, "postgresql://")
 }
 
@@ -49,7 +51,7 @@ func isURL(connString string) bool {
 // any /, so an unencoded @ or / in the password leaves an @ further on.
 func ambiguous(connString string) bool {
 	_, rest, ok := strings.Cut(connString, "://")
-	if !isURL(connString) {
+	if !IsURL(connString) {
 		return ok
 	}
 	if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {

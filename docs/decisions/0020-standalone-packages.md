@@ -40,12 +40,15 @@ is pruned: a program that imports packages from the list below gets one
   | `pkg/httpx` | `JSON`, `Error`, `Decode` and cursor pagination over `net/http` |
   | `pkg/ratelimit` | a keyed token bucket, in memory, with no goroutine |
   | `pkg/buildinfo` | the version, commit and date of the running build |
+  | `postgres/pgmigrate` | SQL migrations applied over one dedicated connection, with errors that never carry the URL |
 
   Every other `pkg/*` package stays what it was: importable, used by the
   root, and free to change with it.
 - **A listed package imports neither the root package nor OpenTelemetry**,
   directly or through another package. It may import other listed packages
-  and the standard library. `make check-deps` proves it for each one and for
+  and the standard library; one in a feature module also imports what that
+  feature is built on, as `postgres/pgmigrate` does with pgx and
+  golang-migrate. `make check-deps` proves it for each one and for
   `examples/standalone`, a binary built on five of them without `gox.New`.
 - **The stability promise is the one the root makes.** Public API of a
   listed package is deprecated for one minor version of its module before
@@ -60,8 +63,12 @@ is pruned: a program that imports packages from the list below gets one
 - **A package joins the list in the change that makes it qualify**: a row
   here, a `check-deps` line, a use in `examples/standalone` when it fits
   one, and its mention in the README. A package in a feature module (one
-  with its own `go.mod`) can join under the same rules; its module must
-  then not require anything the package does not need.
+  with its own `go.mod`) can join under the same rules. Its module still
+  requires the root, for the feature package next to it, but a program
+  that imports only the listed package gets neither the root nor
+  OpenTelemetry in its `go.mod` or its binary: the module graph is pruned
+  to what the imported packages need. Their checksums do show up in its
+  `go.sum`.
 
 ## Consequences
 

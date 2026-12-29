@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"regexp"
 	"time"
+
+	"github.com/guilhermebr/gox/postgres/internal/connerr"
 )
 
 // Config is the POSTGRES config section: BILLING_POSTGRES_URL and friends
@@ -36,7 +38,7 @@ func (c *Config) Validate() error {
 	if !identifier.MatchString(c.MigrationsTable) {
 		errs = append(errs, fmt.Errorf("POSTGRES_MIGRATIONS_TABLE must be a plain identifier (letters, digits, underscore), got %q", c.MigrationsTable))
 	}
-	if u, err := url.Parse(c.URL); err != nil || !isURL(c.URL) || u.Host == "" {
+	if u, err := url.Parse(c.URL); err != nil || !connerr.IsURL(c.URL) || u.Host == "" {
 		errs = append(errs, errors.New("POSTGRES_URL must be a URL like postgres://user:pass@host:5432/db?sslmode=require; percent-encode reserved characters in the password (value omitted: it can hold the password)"))
 	}
 	if c.MaxConns <= 0 {
