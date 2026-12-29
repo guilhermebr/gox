@@ -42,7 +42,9 @@ type ReadyChecker interface {
 // Runner is implemented by components whose work is a blocking loop: an HTTP
 // listener, an SMTP server, a worker pool. The Manager calls Run in its own
 // goroutine after Start succeeds. Run returning a non-nil error other than the
-// cancellation of its context is fatal for the whole service.
+// cancellation of its context is fatal for the whole service: Wait returns
+// it. One that comes when Wait is no longer listening, because another Run
+// failed first or shutdown has begun, is returned by Stop.
 type Runner interface {
 	Run(ctx context.Context) error
 }
@@ -94,7 +96,15 @@ type Manager struct {
 	runCtx    context.Context
 	runCancel context.CancelFunc
 	fatal     chan error
-	runners   map[int]chan struct{} // by entry.seq: closed when that component's Run returns
+	runners   map[int]*runnerHandle // by entry.seq
+	waited    error                 // the Run error Wait returned, so Stop does not repeat it
+}
+
+// runnerHandle tracks one Run goroutine. err is the error Run failed with,
+// wrapped with the component's name; it is written before done is closed.
+type runnerHandle struct {
+	done chan struct{}
+	err  error
 }
 
 type state int
@@ -238,15 +248,15 @@ func (m *Manager) discard(ctx context.Context, entries []entry) error {
 
 func (m *Manager) launch(e entry, r Runner) {
 	name := e.comp.Name()
-	done := make(chan struct{})
+	h := &runnerHandle{done: make(chan struct{})}
 	m.mu.Lock()
 	if m.runners == nil {
-		m.runners = make(map[int]chan struct{})
+		m.runners = make(map[int]*runnerHandle)
 	}
-	m.runners[e.seq] = done
+	m.runners[e.seq] = h
 	m.mu.Unlock()
 	go func() {
-		defer close(done)
+		defer close(h.done)
 		err := r.Run(m.runCtx)
 		if err == nil || (m.runCtx.Err() != nil && errors.Is(err, context.Canceled)) {
 			return
@@ -254,20 +264,26 @@ func (m *Manager) launch(e entry, r Runner) {
 		m.log.Error("component exited with error",
 			slog.String("component", name),
 			slog.String("error", err.Error()))
+		h.err = fmt.Errorf("lifecycle: %s: %w", name, err)
 		select {
-		case m.fatal <- fmt.Errorf("lifecycle: %s: %w", name, err):
-		default: // first fatal error wins
+		case m.fatal <- h.err:
+		default: // Wait takes the first one; Stop returns the others
 		}
 	}()
 }
 
 // Wait blocks until ctx is done or a Runner fails. It returns the runner's
-// error in the second case and nil in the first.
+// error in the second case and nil in the first. Stop returns every other
+// error a Run fails with, so between them no failure is lost and none is
+// returned twice.
 func (m *Manager) Wait(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return nil
 	case err := <-m.fatal:
+		m.mu.Lock()
+		m.waited = err
+		m.mu.Unlock()
 		return err
 	}
 }
@@ -281,6 +297,10 @@ func (m *Manager) Wait(ctx context.Context) error {
 // component is never stopped while a Run started after it is still going. A
 // Run that does not return within the stop timeout is reported and left
 // behind.
+//
+// The errors include the one a Run failed with, at any time, unless Wait
+// already returned it. A Run that returns its canceled context has ended the
+// way it should and is not an error.
 func (m *Manager) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	if m.state == stateStopped {
@@ -293,6 +313,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 	runners := m.runners
 	m.runners = nil
 	cancel := m.runCancel
+	waited := m.waited
 	m.mu.Unlock()
 
 	if cancel != nil {
@@ -322,13 +343,17 @@ func (m *Manager) Stop(ctx context.Context) error {
 		// component may be in use until then, so wait here and not after the
 		// last Stop, but never forever: a Run that ignores cancellation is
 		// reported, not waited on.
-		done, ok := runners[e.seq]
+		h, ok := runners[e.seq]
 		if !ok {
 			continue
 		}
 		wait := time.NewTimer(m.stopTimeout)
 		select {
-		case <-done:
+		case <-h.done:
+			// Compared by identity: it is the same value Wait was given.
+			if h.err != nil && h.err != waited {
+				errs = append(errs, h.err)
+			}
 		case <-wait.C:
 			errs = append(errs, fmt.Errorf("lifecycle: %s: Run did not return within %v after Stop", c.Name(), m.stopTimeout))
 		case <-ctx.Done():
