@@ -86,7 +86,9 @@ func New(rate float64, burst int, opts ...Option) (*Limiter, error) {
 // first time has a full bucket. A refusal always comes with a wait above
 // zero, good for a Retry-After header or a backoff. The wait is rounded
 // down to the nanosecond; a call that finds the token less than a nanosecond
-// away passes without spending it.
+// away passes without spending it. A wait longer than a time.Duration can
+// hold, which takes a rate below one token in 292 years, is reported as the
+// longest Duration.
 //
 // A clock that goes backwards gives no tokens and takes none; time counts
 // again from where it landed.
@@ -114,7 +116,15 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 		b.tokens--
 		return true, 0
 	}
-	wait := time.Duration((1 - b.tokens) / l.rate * float64(time.Second))
+	nanos := (1 - b.tokens) / l.rate * float64(time.Second)
+	if nanos >= math.MaxInt64 {
+		// A rate so low that the next token is further away than a Duration
+		// can say, about 292 years. Converting it would overflow, and the
+		// result of that is not defined: the longest wait there is says
+		// "not in your lifetime" well enough.
+		return false, math.MaxInt64
+	}
+	wait := time.Duration(nanos)
 	if wait <= 0 {
 		// Less than a nanosecond short of a token. A refusal with nothing
 		// to wait for would be no answer, so the call passes; the bucket
