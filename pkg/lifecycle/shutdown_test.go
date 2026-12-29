@@ -645,3 +645,36 @@ func TestShutdownReturnsARunErrorNobodyWaitedFor(t *testing.T) {
 		f.assertAllExited(t)
 	})
 }
+
+func TestShutdownOutOfTimeStillReturnsTheErrorOfARunThatIsBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// The Manager finds the Run returned and the overall deadline passed
+		// at the same moment. Which one it sees must not be left to chance,
+		// so the same shutdown is run many times.
+		for range 50 {
+			f := newFleet()
+			f.public.drain = time.Hour // Stop uses up the whole deadline
+			errFlush := errors.New("flush access log: disk full")
+			m := lifecycle.NewManager(lifecycle.WithLogger(quietLogger()))
+			m.Add(stageResources, f.pool)
+			m.Add(stageServers, failingOnExit{f.public, errFlush})
+			if err := m.Start(t.Context()); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			stop, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+			err := m.Stop(stop)
+			cancel()
+
+			if !errors.Is(err, errFlush) {
+				t.Fatalf("Stop returned %v; want the error Run returned, which was back long before the deadline", err)
+			}
+			if late := "lifecycle: public: context deadline exceeded"; strings.Contains(err.Error(), late) {
+				t.Fatalf("Stop returned %v; the Run had returned, so it is not late", err)
+			}
+			if stopErr := "lifecycle: stop public: context deadline exceeded"; !strings.Contains(err.Error(), stopErr) {
+				t.Fatalf("Stop returned %v; want it to contain %q", err, stopErr)
+			}
+		}
+	})
+}
