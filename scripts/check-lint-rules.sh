@@ -9,7 +9,12 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture="$root/pkg/zz_depguard_probe"
 
-cleanup() { rm -rf "$fixture"; }
+probe=""
+
+cleanup() {
+	rm -rf "$fixture"
+	if [ -n "$probe" ]; then rm -f "$probe"; fi
+}
 trap cleanup EXIT
 
 if [ -e "$fixture" ]; then
@@ -33,6 +38,26 @@ if ! grep -q "is not allowed from list 'pkg'" <<<"$out"; then
 	exit 1
 fi
 echo "ok: depguard pkg rule fires on a pkg/* -> root import"
+
+# The stdlib-only pkg/* packages must not import even another pkg/* package.
+for pkg in buildinfo ratelimit; do
+	probe="$root/pkg/$pkg/zz_depguard_probe.go"
+	if [ -e "$probe" ]; then
+		echo "fixture file $probe already exists; refusing to overwrite" >&2
+		probe=""
+		exit 2
+	fi
+	printf 'package %s\n\nimport _ "github.com/guilhermebr/gox/pkg/errors" // deliberate violation: stdlib only\n' "$pkg" >"$probe"
+	out=$(cd "$root" && golangci-lint run --config "$root/.golangci.yml" "./pkg/$pkg/..." 2>&1 || true)
+	rm -f "$probe"
+	probe=""
+	if ! grep -q "is not allowed from list 'pkg-stdlib-only'" <<<"$out"; then
+		echo "FAIL: depguard did not flag pkg/$pkg importing another pkg/* package. Output:" >&2
+		echo "$out" >&2
+		exit 1
+	fi
+	echo "ok: depguard pkg-stdlib-only rule fires on a pkg/$pkg -> pkg/errors import"
+done
 
 # The same for the exhaustiveness linters, against this repository's config
 # and the preset `gox new` gives every service: a switch that misses an enum

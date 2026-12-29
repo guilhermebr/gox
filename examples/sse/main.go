@@ -37,7 +37,8 @@ func main() {
 	hub := a.SSE()
 
 	a.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "user", Value: "ana", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		// No Secure attribute: the demo runs on plain http://localhost.
+		http.SetCookie(w, &http.Cookie{Name: "user", Value: "ana", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode}) //nolint:gosec // G124: see above
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})

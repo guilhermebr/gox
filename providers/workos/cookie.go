@@ -15,7 +15,7 @@ func (f *feature) writeCookie(w http.ResponseWriter, r *http.Request, data *sdk.
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is decided per request by f.secure
 		Name: f.cfg.CookieName, Value: sealed, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: f.secure(r), MaxAge: int(f.cfg.CookieMaxAge.Seconds()),
 	})
@@ -23,7 +23,7 @@ func (f *feature) writeCookie(w http.ResponseWriter, r *http.Request, data *sdk.
 }
 
 func (f *feature) clearCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: f.cfg.CookieName, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r), MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: f.cfg.CookieName, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r), MaxAge: -1}) //nolint:gosec // G124: Secure is decided per request by f.secure
 }
 
 func (f *feature) secure(r *http.Request) bool {

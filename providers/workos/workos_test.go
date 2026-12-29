@@ -1037,3 +1037,37 @@ func TestPrintingASessionNeverShowsTheToken(t *testing.T) {
 		}
 	}
 }
+
+func TestCallbackClearsTheStateCookieWithTheAttributesItWasSetWith(t *testing.T) {
+	// A browser refuses any Set-Cookie for a __Host- name that lacks Secure,
+	// the one that deletes the cookie included.
+	t.Setenv("SHOP_WORKOS_COOKIE_NAME", "__Host-wos_session")
+	f := newFake(t)
+	base := start(t, f, nil)
+	c := browser(t)
+	const name = "__Host-wos_session_state"
+
+	resp, _ := get(t, c, base+"/auth/login", "X-Forwarded-Proto", "https")
+	set := cookieNamed(resp, name)
+	if set == nil || set.MaxAge <= 0 || !set.Secure || !set.HttpOnly || set.SameSite != http.SameSiteLaxMode || set.Path != "/" {
+		t.Fatalf("state cookie set by login = %+v", set)
+	}
+
+	resp, _ = get(t, c, base+"/auth/callback?code=good-code&state=forged", "X-Forwarded-Proto", "https", "Cookie", name+"="+set.Value)
+	cleared := cookieNamed(resp, name)
+	if cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("callback must delete the state cookie, got %+v", cleared)
+	}
+	if cleared.Secure != set.Secure || cleared.HttpOnly != set.HttpOnly || cleared.SameSite != set.SameSite || cleared.Path != set.Path {
+		t.Fatalf("state cookie deleted with other attributes than it was set with:\n set     %q\n deleted %q", set.String(), cleared.String())
+	}
+}
+
+func cookieNamed(resp *http.Response, name string) *http.Cookie {
+	for _, ck := range resp.Cookies() {
+		if ck.Name == name {
+			return ck
+		}
+	}
+	return nil
+}
