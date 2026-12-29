@@ -58,11 +58,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # setup-go names its cache after the Go version and the go.sum files
+      # only, so every job on 1.26.x shares one entry. An entry is written
+      # once, by the job that finishes first, which is vulncheck: it has the
+      # modules but no race-instrumented packages, and each run compiled all
+      # the dependencies again. The two jobs that run the tests with -race
+      # keep an entry of their own instead.
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version: ${{ matrix.go-version }}
           check-latest: true
-          cache-dependency-path: "**/go.sum"
+          cache: false
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: race-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
 
       - run: make test
 
@@ -106,11 +120,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The race build cache, as in the test job.
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
-          cache-dependency-path: "**/go.sum"
+          cache: false
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: race-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
 
       - run: make test-integration
 
