@@ -41,6 +41,7 @@ is pruned: a program that imports packages from the list below gets one
   | `pkg/ratelimit` | a keyed token bucket, in memory, with no goroutine |
   | `pkg/buildinfo` | the version, commit and date of the running build |
   | `postgres/pgmigrate` | SQL migrations applied over one dedicated connection, with errors that never carry the URL |
+  | `postgres/pgpool` | a pgx pool opened from a URL or a parsed configuration, pinged before it is returned and closed when the ping fails |
 
   Every other `pkg/*` package stays what it was: importable, used by the
   root, and free to change with it.
