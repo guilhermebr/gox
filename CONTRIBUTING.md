@@ -2,8 +2,10 @@
 
 Thanks for your interest in contributing! `gox` is a multi-module repository:
 the root module (`github.com/guilhermebr/gox`) plus one module per feature
-package (`postgres`, `jobs`, `jwt`, `openapi`, `web`), the third-party providers
-(`providers/supabase`), the stdlib-only utilities
+package (`postgres`, `jobs`, `jwt`, `openapi`, `web`), one per third-party
+provider (`providers/mailgun`, `providers/posthog`, `providers/resend`,
+`providers/s3`, `providers/stripe`, `providers/supabase`,
+`providers/temporal`, `providers/workos`), the stdlib-only utilities
 (`monetary`, `osrelease`) and `examples`. See `docs/decisions/0000-module-layout.md` for why.
 
 ## Getting started
