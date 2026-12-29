@@ -70,6 +70,30 @@ func TestEnableBuildsThePoolFromTheURLWithoutDialing(t *testing.T) {
 	pool.Close()
 }
 
+func TestConfigWinsOverPoolParametersInTheURL(t *testing.T) {
+	setArgs(t)
+	t.Setenv("BILLING_POSTGRES_URL", "postgres://u:secret@db.example/billing?sslmode=disable"+
+		"&pool_max_conns=40&pool_min_conns=9&pool_max_conn_lifetime=2h&pool_max_conn_lifetime_jitter=1h"+
+		"&pool_max_conn_idle_time=3h&pool_health_check_period=4h&connect_timeout=77")
+	t.Setenv("BILLING_POSTGRES_MAX_CONNS", "7")
+
+	a, err := newApp(t, postgres.Enable())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	pool := postgres.From(a)
+	defer pool.Close()
+	cfg := pool.Config()
+	if cfg.MaxConns != 7 {
+		t.Errorf("MaxConns = %d, want POSTGRES_MAX_CONNS", cfg.MaxConns)
+	}
+	if cfg.MinConns != 2 || cfg.MaxConnLifetime != time.Hour || cfg.MaxConnLifetimeJitter != 5*time.Minute ||
+		cfg.MaxConnIdleTime != 15*time.Minute || cfg.HealthCheckPeriod != time.Minute || cfg.ConnConfig.ConnectTimeout != 10*time.Second {
+		t.Errorf("pool = min %d lifetime %v jitter %v idle %v health %v connect %v, want the defaults of the config section",
+			cfg.MinConns, cfg.MaxConnLifetime, cfg.MaxConnLifetimeJitter, cfg.MaxConnIdleTime, cfg.HealthCheckPeriod, cfg.ConnConfig.ConnectTimeout)
+	}
+}
+
 func TestFromPanicsWithTheStandardMessage(t *testing.T) {
 	setArgs(t)
 	a, err := newApp(t)

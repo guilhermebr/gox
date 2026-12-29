@@ -33,10 +33,9 @@ func Login(a *gox.App) http.HandlerFunc {
 			gox.Error(w, r, gox.WrapError(err, gox.CodeInternal, "could not start the sign-in"))
 			return
 		}
-		http.SetCookie(w, &http.Cookie{
-			Name: f.stateCookie(), Value: st + "|" + localPath(r.URL.Query().Get("return_to")), Path: "/",
-			HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r), MaxAge: 600,
-		})
+		ck := f.newStateCookie(r) //nolint:gosec // G124: reported here too; see newStateCookie
+		ck.Value, ck.MaxAge = st+"|"+localPath(r.URL.Query().Get("return_to")), 600
+		http.SetCookie(w, ck)
 		http.Redirect(w, r, url, http.StatusFound)
 	}
 }
@@ -51,7 +50,9 @@ func Callback(a *gox.App) http.HandlerFunc {
 		if ck, err := r.Cookie(f.stateCookie()); err == nil {
 			want, returnTo, _ = strings.Cut(ck.Value, "|")
 		}
-		http.SetCookie(w, &http.Cookie{Name: f.stateCookie(), Path: "/", MaxAge: -1})
+		ck := f.newStateCookie(r) //nolint:gosec // G124: reported here too; see newStateCookie
+		ck.MaxAge = -1
+		http.SetCookie(w, ck)
 		got := r.URL.Query().Get("state")
 		if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
 			gox.Error(w, r, gox.InvalidArgument("the sign-in state does not match; start again"))
@@ -86,7 +87,10 @@ func Logout(a *gox.App) http.HandlerFunc {
 		if target == "" {
 			target = "/"
 		}
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		// target is "/" or the WorkOS logout URL the SDK builds; return_to
+		// travels inside it as a query value that WorkOS checks against the
+		// configured logout redirects.
+		http.Redirect(w, r, target, http.StatusSeeOther) //nolint:gosec // G710: see above
 	}
 }
 
@@ -130,6 +134,14 @@ func VerifyWebhook(a *gox.App, r *http.Request) (*sdk.EventSchema, error) {
 }
 
 func (f *feature) stateCookie() string { return f.cfg.CookieName + "_state" }
+
+// newStateCookie is the state cookie without a value or a lifetime. Login
+// and Callback both start from it, so the cookie is deleted with the
+// attributes it was set with: a browser ignores a Set-Cookie for a __Host-
+// or __Secure- name that lacks Secure, the one that deletes it included.
+func (f *feature) newStateCookie(r *http.Request) *http.Cookie {
+	return &http.Cookie{Name: f.stateCookie(), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: f.secure(r)} //nolint:gosec // G124: Secure is decided per request by f.secure
+}
 
 // localPath keeps redirects on this site: anything that is not a plain
 // absolute path becomes "/".

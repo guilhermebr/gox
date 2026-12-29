@@ -3,8 +3,10 @@
 // stops them in reverse with a per-component budget, and surfaces the first
 // fatal error from any long-running component.
 //
-// The root gox package owns the only Manager a service has. Feature packages
-// contribute components; they never drive the Manager directly.
+// In a service built with gox.New, the root gox package owns the only Manager
+// there is. Feature packages contribute components; they never drive the
+// Manager directly. A program that does not use gox.New builds its own with
+// NewManager and calls Start, Wait and Stop itself.
 package lifecycle
 
 import (

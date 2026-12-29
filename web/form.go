@@ -50,7 +50,7 @@ func Form[T any](r *http.Request) (T, FieldErrors, error) {
 	if !isForm(r) {
 		return out, nil, gerrors.InvalidArgument("expected a form body, got %q", r.Header.Get("Content-Type"))
 	}
-	if err := r.ParseMultipartForm(10 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+	if err := r.ParseMultipartForm(10 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) { //nolint:gosec // G120: the service's body limit (HTTP_MAX_BODY_BYTES) bounds the form
 		return out, nil, gerrors.Wrap(err, gerrors.CodeInvalidArgument, "malformed form body")
 	}
 	ferrs := FieldErrors{}

@@ -160,6 +160,27 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
   `Bucket`, `Message` and `Sender` types every storage or mail provider
   shares. `pkg/i18n`: server-side translations.
 
+## Using the packages without the framework
+
+A program that owns its `main` can take single packages and never call
+`gox.New`. Seven are supported that way, with the same deprecation promise
+as the rest of the public API (ADR 0020):
+
+| Package | What it gives |
+|---|---|
+| `pkg/log` | the `slog.Logger` with level, format and request-scoped fields |
+| `pkg/lifecycle` | staged start, reverse stop with a budget per component, periodic jobs |
+| `pkg/health` | the liveness and readiness registry and its handlers |
+| `pkg/errors` | coded errors, their HTTP status and the JSON envelope |
+| `pkg/httpx` | `JSON`, `Error`, `Decode` and cursor pagination over `net/http` |
+| `pkg/ratelimit` | a keyed token bucket, in memory, with no goroutine |
+| `pkg/buildinfo` | the version, commit and date of the running build |
+
+They import neither the root package nor OpenTelemetry, and CI proves it
+on every build. A program that imports them adds one `require` line and
+links none of the framework's dependencies. `examples/standalone` is such a
+program, built on five of them.
+
 ## Writing a feature package
 
 Every feature has the same shape: `Config`, `Enable(opts...) gox.Option`,
@@ -209,7 +230,8 @@ it got:
 - `docs/recipes/`: one complete, build-checked example per task.
 - `AGENTS.md`: for agents working in this repository. Generated services
   get their own `AGENTS.md` and `CLAUDE.md` from the scaffold template.
-- `examples/`: `minimal`, `http`, `postgres`, `sse`, `web`.
+- `examples/`: `minimal`, `http`, `postgres`, `sse`, `web`, and `standalone`
+  (packages without the framework).
 
 ## Versioning
 
