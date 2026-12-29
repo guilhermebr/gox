@@ -2,7 +2,7 @@
 
 Versions are the `providers/workos/vX.Y.Z` tags.
 
-## Unreleased
+## v0.1.7
 
 ### Fixed
 
