@@ -165,25 +165,39 @@ func Handler(mux *http.ServeMux) http.Handler {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		// The mux's own error handler: run it against a probe to learn
-		// whether this is a 404 or a 405 (and the Allow header), then render.
-		p := &probe{header: make(http.Header), status: http.StatusOK}
-		h.ServeHTTP(p, r)
+		probed, allow := unmatched(h, r)
 		var err *gerrors.Error
-		switch p.status {
+		switch probed {
 		case http.StatusMethodNotAllowed:
-			if allow := p.header.Get("Allow"); allow != "" {
+			if allow != "" {
 				w.Header().Set("Allow", allow)
 			}
-			err = gerrors.Unimplemented("method %s is not allowed on %s", r.Method, r.URL.Path).
+			err = gerrors.New(gerrors.CodeUnimplemented, "method "+r.Method+" is not allowed on "+r.URL.Path).
 				WithHTTPStatus(http.StatusMethodNotAllowed)
 		default:
-			err = gerrors.NotFound("no route for %s %s", r.Method, r.URL.Path)
+			err = gerrors.New(gerrors.CodeNotFound, "no route for "+r.Method+" "+r.URL.Path)
 		}
 		status, env := gerrors.ToEnvelope(err, log.RequestID(r.Context()))
 		httpx.WriteError(w, r, status, env)
 	})
 }
+
+// unmatched runs h, the mux's own error handler, against a probe to learn
+// whether the request is a 404 or a 405, and for a 405 the Allow header.
+// The mux offers no other way to ask.
+func unmatched(h http.Handler, r *http.Request) (status int, allow string) {
+	p, _ := probes.Get().(*probe)
+	p.status = http.StatusOK
+	h.ServeHTTP(p, r)
+	status, allow = p.status, p.header.Get("Allow")
+	clear(p.header)
+	probes.Put(p)
+	return status, allow
+}
+
+// probes are reused between requests: this is the path a scanner hits, and a
+// probe is needed only while the mux's error handler runs.
+var probes = sync.Pool{New: func() any { return &probe{header: make(http.Header)} }}
 
 // probe records what the mux's built-in error handler would have written.
 type probe struct {

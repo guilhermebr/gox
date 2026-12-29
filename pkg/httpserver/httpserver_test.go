@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,6 +68,66 @@ func TestHandlerRendersNotFoundAndMethodNotAllowedAsEnvelopes(t *testing.T) {
 			t.Fatalf("envelope = %+v", env)
 		}
 	})
+}
+
+func TestHandlerKeepsUnmatchedRequestsApart(t *testing.T) {
+	mux := httpserver.NewMux()
+	ok := func(http.ResponseWriter, *http.Request) {}
+	mux.HandleFunc("GET /items/{id}", ok)
+	mux.HandleFunc("POST /orders", ok)
+	mux.HandleFunc("PUT /orders", ok)
+	h := httpserver.Handler(mux)
+
+	serve := func(method, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+		return rec
+	}
+	// One after the other on one goroutine, so whatever a request leaves
+	// behind is what the next one finds.
+	for range 3 {
+		if rec := serve(http.MethodDelete, "/items/7"); rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD" {
+			t.Fatalf("DELETE /items/7: code=%d Allow=%q, want 405 with GET, HEAD", rec.Code, rec.Header().Get("Allow"))
+		}
+		if rec := serve(http.MethodGet, "/orders"); rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "POST, PUT" {
+			t.Fatalf("GET /orders: code=%d Allow=%q, want 405 with POST, PUT", rec.Code, rec.Header().Get("Allow"))
+		}
+		rec := serve(http.MethodGet, "/nope")
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET /nope: code = %d, want 404", rec.Code)
+		}
+		if allow, ok := rec.Header()["Allow"]; ok {
+			t.Fatalf("GET /nope: Allow = %q on a 404", allow)
+		}
+		if env := envelope(t, rec); env.Code != "not_found" || env.Message != "no route for GET /nope" {
+			t.Fatalf("GET /nope: envelope = %+v", env)
+		}
+	}
+}
+
+func TestHandlerRendersUnmatchedRequestsConcurrently(t *testing.T) {
+	mux := httpserver.NewMux()
+	mux.HandleFunc("GET /items/{id}", func(http.ResponseWriter, *http.Request) {})
+	h := httpserver.Handler(mux)
+
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			for range 200 {
+				method, path, want, allow := http.MethodGet, "/nope", http.StatusNotFound, ""
+				if i%2 == 0 {
+					method, path, want, allow = http.MethodDelete, "/items/7", http.StatusMethodNotAllowed, "GET, HEAD"
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+				if rec.Code != want || rec.Header().Get("Allow") != allow {
+					t.Errorf("%s %s: code=%d Allow=%q, want %d with %q", method, path, rec.Code, rec.Header().Get("Allow"), want, allow)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestRegisterHealthServesProbesOnThePublicMux(t *testing.T) {
