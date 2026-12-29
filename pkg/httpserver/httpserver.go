@@ -147,10 +147,12 @@ func NewMux() *http.ServeMux {
 
 // RegisterHealth serves /healthz and /readyz on the public mux. Platform
 // health checks (Fly, Docker HEALTHCHECK) probe the app port and
-// cannot reach the admin server.
+// cannot reach the admin server. Anyone else can reach it too, so the
+// bodies are summaries: each check's status, never the error behind a
+// failure. The admin server serves the full reports.
 func RegisterHealth(mux *http.ServeMux, reg *health.Registry) {
-	mux.Handle("GET /healthz", reg.LivenessHandler())
-	mux.Handle("GET /readyz", reg.ReadinessHandler())
+	mux.Handle("GET /healthz", reg.LivenessSummaryHandler())
+	mux.Handle("GET /readyz", reg.ReadinessSummaryHandler())
 }
 
 // Handler wraps mux so unmatched requests render the error envelope

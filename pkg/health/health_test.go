@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,4 +131,168 @@ func TestDuplicateCheckNamePanics(t *testing.T) {
 		}
 	}()
 	r.AddLiveness("db", ok)
+}
+
+// secret stands for what a real dependency puts in its error: a host, a
+// user, a database name.
+const secret = "dial tcp 10.0.0.7:5432: user=billing database=billing_prod"
+
+func leaky(context.Context) error { return errors.New(secret) }
+
+func serve(h http.Handler) *httptest.ResponseRecorder {
+	return serveContext(context.Background(), h)
+}
+
+func serveContext(ctx context.Context, h http.Handler) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
+	return rec
+}
+
+func TestSummaryDropsErrorTextAndKeepsEveryStatus(t *testing.T) {
+	r := health.NewRegistry()
+	r.AddLiveness("db", ok)
+	r.AddLiveness("cache", leaky)
+
+	full := r.Healthy(context.Background())
+	sum := full.Summary()
+	if sum.Status != health.StatusFail {
+		t.Fatalf("Status = %q, want fail", sum.Status)
+	}
+	if got := sum.Checks["db"]; got != (health.CheckResult{Status: health.StatusOK}) {
+		t.Fatalf("db = %+v", got)
+	}
+	if got := sum.Checks["cache"]; got != (health.CheckResult{Status: health.StatusFail}) {
+		t.Fatalf("cache = %+v; a summary carries the status and nothing else", got)
+	}
+	if full.Checks["cache"].Error != secret {
+		t.Fatalf("Summary changed the report it was called on: %+v", full.Checks["cache"])
+	}
+	if empty := (health.Report{Status: health.StatusOK}).Summary(); empty.Checks != nil {
+		t.Fatalf("summary of a report without checks = %+v", empty)
+	}
+}
+
+func TestSummaryHandlersNeverCarryCheckErrors(t *testing.T) {
+	r := health.NewRegistry()
+	r.AddLiveness("db", leaky)
+	r.AddReadiness("db", leaky)
+	r.SetReady(true)
+
+	for name, h := range map[string]http.Handler{
+		"liveness":  r.LivenessSummaryHandler(),
+		"readiness": r.ReadinessSummaryHandler(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := serve(h)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("code = %d body = %s", rec.Code, rec.Body)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("content-type = %q", ct)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+				t.Fatalf("Cache-Control = %q", cc)
+			}
+			if got, want := strings.TrimSpace(rec.Body.String()), `{"status":"fail","checks":{"db":{"status":"fail"}}}`; got != want {
+				t.Fatalf("body = %s, want %s", got, want)
+			}
+		})
+	}
+
+	// The full handlers are unchanged: they are what an operator reads.
+	for name, h := range map[string]http.Handler{
+		"liveness":  r.LivenessHandler(),
+		"readiness": r.ReadinessHandler(),
+	} {
+		t.Run("full "+name, func(t *testing.T) {
+			rec := serve(h)
+			if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), secret) {
+				t.Fatalf("code = %d body = %s; want 503 with the error text", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestSummaryHandlersAnswer200WhenEveryCheckPasses(t *testing.T) {
+	r := health.NewRegistry()
+	r.AddLiveness("db", ok)
+	r.AddReadiness("db", ok)
+	r.SetReady(true)
+
+	for name, h := range map[string]http.Handler{
+		"liveness":  r.LivenessSummaryHandler(),
+		"readiness": r.ReadinessSummaryHandler(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := serve(h)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("code = %d body = %s", rec.Code, rec.Body)
+			}
+			if got, want := strings.TrimSpace(rec.Body.String()), `{"status":"ok","checks":{"db":{"status":"ok"}}}`; got != want {
+				t.Fatalf("body = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestReadinessSummaryWhileTheGateIsClosed(t *testing.T) {
+	r := health.NewRegistry()
+	calls := 0
+	r.AddReadiness("db", func(context.Context) error { calls++; return nil })
+
+	rec := serve(r.ReadinessSummaryHandler())
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("code = %d body = %s", rec.Code, rec.Body)
+	}
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"status":"fail","checks":{"app":{"status":"fail"}}}`; got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+	if calls != 0 {
+		t.Fatal("readiness checks ran while the app was not ready")
+	}
+}
+
+func TestSummaryHandlerReportsATimedOutCheckWithoutItsError(t *testing.T) {
+	r := health.NewRegistry(health.WithTimeout(20 * time.Millisecond))
+	r.AddReadiness("slow", func(ctx context.Context) error {
+		select {
+		case <-time.After(time.Second):
+			return nil
+		case <-ctx.Done():
+			return fmt.Errorf("%s: %w", secret, ctx.Err())
+		}
+	})
+	r.SetReady(true)
+
+	started := time.Now()
+	rec := serve(r.ReadinessSummaryHandler())
+	if time.Since(started) > 500*time.Millisecond {
+		t.Fatal("check was not bounded by the timeout")
+	}
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("code = %d body = %s", rec.Code, rec.Body)
+	}
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"status":"fail","checks":{"slow":{"status":"fail"}}}`; got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+}
+
+func TestSummaryHandlerReportsACancelledRequestWithoutItsError(t *testing.T) {
+	r := health.NewRegistry()
+	r.AddReadiness("db", func(ctx context.Context) error {
+		<-ctx.Done()
+		return fmt.Errorf("%s: %w", secret, ctx.Err())
+	})
+	r.SetReady(true)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec := serveContext(ctx, r.ReadinessSummaryHandler())
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("code = %d body = %s", rec.Code, rec.Body)
+	}
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"status":"fail","checks":{"db":{"status":"fail"}}}`; got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
 }

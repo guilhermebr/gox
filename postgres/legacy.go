@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/guilhermebr/gox/postgres/internal/connerr"
+
 	"github.com/ardanlabs/conf/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -42,7 +44,7 @@ func New(ctx context.Context, prefix string) (*pgxpool.Pool, error) {
 	}
 	pc, err := pgxpool.ParseConfig(u.String())
 	if err != nil {
-		return nil, fmt.Errorf("postgres: %w", parseError("DATABASE_HOST, DATABASE_PORT and DATABASE_SSLMODE", u.String(), err))
+		return nil, fmt.Errorf("postgres: %w", connerr.Parse("DATABASE_HOST, DATABASE_PORT and DATABASE_SSLMODE", u.String(), err))
 	}
 	pc.MinConns = lc.PoolMinSize
 	pc.MaxConns = lc.PoolMaxSize

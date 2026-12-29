@@ -52,7 +52,8 @@ func main() {
 ```
 
 Run it and you have structured JSON logs with request ids, traces, Prometheus
-metrics on `:9090/metrics`, `/healthz` and `/readyz` on both ports, pprof, a
+metrics on `:9090/metrics`, `/healthz` and `/readyz` on both ports (why a check
+failed only on the admin one), pprof, a
 per-request timeout and body limit, one error envelope for everything, and a
 graceful drain on SIGTERM. You wrote none of that.
 
@@ -163,7 +164,7 @@ gox chooses once so you do not. Each choice has an ADR in `docs/decisions/`.
 ## Using the packages without the framework
 
 A program that owns its `main` can take single packages and never call
-`gox.New`. Seven are supported that way, with the same deprecation promise
+`gox.New`. Eight are supported that way, with the same deprecation promise
 as the rest of the public API (ADR 0020):
 
 | Package | What it gives |
@@ -175,9 +176,11 @@ as the rest of the public API (ADR 0020):
 | `pkg/httpx` | `JSON`, `Error`, `Decode` and cursor pagination over `net/http` |
 | `pkg/ratelimit` | a keyed token bucket, in memory, with no goroutine |
 | `pkg/buildinfo` | the version, commit and date of the running build |
+| `postgres/pgmigrate` | SQL migrations applied over one dedicated connection |
 
 They import neither the root package nor OpenTelemetry, and CI proves it
-on every build. A program that imports them adds one `require` line and
+on every build. A program that imports them adds one `require` line (two
+with `postgres/pgmigrate`, which lives in the `postgres` module) and
 links none of the framework's dependencies. `examples/standalone` is such a
 program, built on five of them.
 

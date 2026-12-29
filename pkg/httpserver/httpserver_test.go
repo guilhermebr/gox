@@ -3,6 +3,7 @@ package httpserver_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -89,6 +90,36 @@ func TestRegisterHealthServesProbesOnThePublicMux(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/readyz after ready = %d", rec.Code)
+	}
+}
+
+func TestRegisterHealthKeepsCheckErrorsOffThePublicMux(t *testing.T) {
+	const secret = "dial tcp 10.0.0.7:5432: user=billing database=billing_prod"
+	down := func(context.Context) error { return fmt.Errorf("%s", secret) }
+	reg := health.NewRegistry()
+	reg.AddLiveness("db", down)
+	reg.AddReadiness("db", down)
+	mux := httpserver.NewMux()
+	httpserver.RegisterHealth(mux, reg)
+	h := httpserver.Handler(mux)
+
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	const failed = `{"status":"fail","checks":{"db":{"status":"fail"}}}`
+
+	rec := get("/readyz")
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"status":"fail","checks":{"app":{"status":"fail"}}}`; rec.Code != http.StatusServiceUnavailable || got != want {
+		t.Fatalf("/readyz before ready = %d %s, want 503 %s", rec.Code, got, want)
+	}
+	reg.SetReady(true)
+	for _, path := range []string{"/healthz", "/readyz"} {
+		rec := get(path)
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusServiceUnavailable || got != failed {
+			t.Errorf("%s = %d %s, want 503 %s", path, rec.Code, got, failed)
+		}
 	}
 }
 

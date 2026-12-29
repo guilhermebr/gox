@@ -8,7 +8,7 @@ Rules that always hold:
 - Config comes from environment variables under one prefix, the uppercased service name: service `billing` reads `BILLING_HTTP_ADDR`, `BILLING_POSTGRES_URL`. `gox.WithConfigPrefix("")` makes them unprefixed. `--help` prints every variable.
 - Errors: return `gox.NotFound("invoice %s", id)` style errors and render them with `gox.Error(w, r, err)` (JSON) or `web.Error(w, r, err)` (HTML or JSON). Never write status codes by hand for errors.
 - Accessors for undeclared features panic with a message naming the option to add; read the message and add the option.
-- Every service gets, without writing code for it: structured logs with request ids, traces and metrics, `/healthz` and `/readyz` on the public port, an admin server on `:9090` with `/metrics`, `/healthz`, `/readyz`, `/version`, `/debug/pprof/`, graceful shutdown on SIGTERM.
+- Every service gets, without writing code for it: structured logs with request ids, traces and metrics, `/healthz` and `/readyz` on the public port, an admin server on `:9090` with `/metrics`, `/healthz`, `/readyz`, `/version`, `/debug/pprof/`, graceful shutdown on SIGTERM. The public health bodies are summaries (`{"status":"fail","checks":{"postgres":{"status":"fail"}}}`); the error of a failed check is only in the admin server's bodies. On the public mux mount `a.Health().LivenessSummaryHandler()` or `ReadinessSummaryHandler()`, never the full handlers.
 
 Install: `go get github.com/guilhermebr/gox` (root); `go get github.com/guilhermebr/gox/postgres` (and so on) per feature; HTML apps also `go get github.com/a-h/templ` and install the `templ` CLI at the same version. Go 1.26+.
 
@@ -414,7 +414,7 @@ func (j JSONB[T]) MarshalJSON() ([]byte, error)  // MarshalJSON writes V, or nul
 func (j *JSONB[T]) Scan(src any) error  // Scan reads the column: NULL as not Valid, a document into V.
 func (j *JSONB[T]) UnmarshalJSON(data []byte) error  // UnmarshalJSON reads null as not Valid and anything else into V.
 func (j JSONB[T]) Value() (driver.Value, error)  // Value writes the argument: NULL when not Valid, V as a document otherwise.
-type MigrateOption func(*migrateOptions)  // MigrateOption configures Migrate.
+type MigrateOption = pgmigrate.Option  // MigrateOption configures Migrate.
 func WithMigrationsTable(name string) MigrateOption  // WithMigrationsTable stores the applied versions in another table than schema_migrations, for a database where another framework already owns that name.
 type Option func(*options)  // Option configures Enable.
 func WithMigrations(fsys fs.FS) Option  // WithMigrations runs the SQL migrations in fsys (golang-migrate layout: NNNN_name.up.sql / .down.sql, anywhere in the tree) at boot, before the app reports ready.
@@ -438,6 +438,16 @@ func TxWith(ctx context.Context, pool *pgxpool.Pool, settings map[string]string,
 <PREFIX>_POSTGRES_CONNECT_TIMEOUT (duration, default 10s)
 <PREFIX>_POSTGRES_MIGRATE (bool, default true): run embedded migrations at boot (WithMigrations)
 <PREFIX>_POSTGRES_MIGRATIONS_TABLE (string, default schema_migrations): table recording applied migrations; rename it when another framework owns schema_migrations
+
+## API: pgmigrate (SQL migrations without gox.New)
+
+import "github.com/guilhermebr/gox/postgres/pgmigrate"
+
+```go
+type Option func(*options)  // Option configures Up.
+func WithTable(name string) Option  // WithTable stores the applied versions in another table than schema_migrations, for a database where another framework already owns that name.
+func Up(ctx context.Context, url string, fsys fs.FS, opts ...Option) error  // Up applies every pending up migration in fsys to the database at url and returns nil when there is nothing left to apply.
+```
 
 ## API: jobs
 

@@ -128,6 +128,23 @@ linters:
               desc: feature packages do not import each other
             - pkg: github.com/guilhermebr/gox/web
               desc: feature packages do not import each other
+        # The parts of the postgres module a program uses without gox.New.
+        # Importing the root, pkg/* or the postgres package itself (which
+        # imports the root) would bring the framework and OpenTelemetry with it.
+        postgres-standalone:
+          list-mode: lax
+          files:
+            - "**/postgres/pgmigrate/**"
+            - "**/postgres/internal/**"
+          deny:
+            - pkg: github.com/guilhermebr/gox$
+              desc: the standalone postgres packages never import the root package
+            - pkg: github.com/guilhermebr/gox/pkg
+              desc: the standalone postgres packages never import the root module
+            - pkg: github.com/guilhermebr/gox/postgres$
+              desc: the standalone postgres packages never import postgres, which imports the root package
+            - pkg: go.opentelemetry.io
+              desc: the standalone postgres packages never import OpenTelemetry
         providers:
           list-mode: lax
           files:
