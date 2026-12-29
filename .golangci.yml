@@ -23,6 +23,7 @@ linters:
     - errcheck
     - exhaustive
     - gochecksumtype
+    - gosec
     - govet
     - misspell
     - revive
@@ -229,6 +230,22 @@ linters:
     generated: lax
     paths:
       - ".*_templ\\.go$"
+    rules:
+      # gosec checks what ships. Tests write fixtures, start subprocesses and
+      # build weak keys and plain cookies on purpose.
+      - path: "_test\\.go$"
+        linters: [gosec]
+      # The CLI and the repository scripts are developer tools: they read and
+      # write source files at paths given on the command line, with the
+      # permissions source files have (G301, G302, G304, G306).
+      - path: "^(cmd|scripts)/"
+        linters: [gosec]
+        text: "^G30[1246]:"
+      # scripts/check-published runs go and git with arguments it builds (G204)
+      # and writes go.mod files into the temporary modules it creates (G703).
+      - path: "^scripts/"
+        linters: [gosec]
+        text: "^G(204|703):"
 
 formatters:
   enable:

@@ -197,7 +197,7 @@ func (w *sessionWriter) flush() {
 	if !modified {
 		return
 	}
-	cookie := &http.Cookie{
+	cookie := &http.Cookie{ //nolint:gosec // G124: Secure is decided per request by secureCookie
 		Name:     w.f.cfg.SessionName,
 		Path:     "/",
 		HttpOnly: true,

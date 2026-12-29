@@ -463,7 +463,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer heartbeat.Stop()
 	var expired <-chan time.Time
 	if h.cfg.MaxAge > 0 {
-		age := h.cfg.MaxAge - time.Duration(mrand.Int64N(int64(h.cfg.MaxAge)/10+1))
+		age := h.cfg.MaxAge - time.Duration(mrand.Int64N(int64(h.cfg.MaxAge)/10+1)) //nolint:gosec // G404: jitter that spreads reconnects, not a secret
 		t := time.NewTimer(age)
 		defer t.Stop()
 		expired = t.C
